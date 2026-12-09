@@ -1,0 +1,8 @@
+Website = "https://example.com"
+
+[Details]
+Icon = "Icon.png"
+Name = "我的脑子"
+ID = "com.peng.my.memory"
+Version = "1.0.0"
+Build = 11
