@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"local-reminder/internal/holiday"
@@ -30,44 +31,65 @@ func newListPage(u *appUI) (fyne.CanvasObject, func()) {
 			return
 		}
 		if len(db.Plans) == 0 {
-			box.Add(widget.NewLabel("暂无提醒计划，请到「新增提醒」创建。"))
+			box.Add(vgap(48))
+			box.Add(container.NewCenter(macText("暂无提醒计划", 15, fyne.TextStyle{Bold: true}, macSecondary)))
+			box.Add(vgap(6))
+			box.Add(container.NewCenter(macText("切换到「新增提醒」创建第一条提醒", 12, fyne.TextStyle{}, macTertiary)))
 			box.Refresh()
 			return
 		}
 		cal, _ := u.st.ReadHolidays()
-		for _, p := range db.Plans {
+		for i, p := range db.Plans {
+			if i > 0 {
+				box.Add(vgap(12))
+			}
 			box.Add(planCard(u, p, cal, refresh))
 		}
 		box.Refresh()
 	}
 	refresh()
 
-	head := heading("提醒列表", 18)
-	top := container.NewHBox(head, layout.NewSpacer(), widget.NewButton("刷新", refresh))
+	top := container.NewHBox(
+		heading("提醒列表", 18),
+		layout.NewSpacer(),
+		widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), refresh),
+	)
 
-	return container.NewBorder(container.NewPadded(top), nil, nil, nil, container.NewVScroll(box)), refresh
+	return container.NewBorder(
+		container.NewPadded(top),
+		nil, nil, nil,
+		container.NewVScroll(container.NewPadded(box)),
+	), refresh
 }
 
 func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fyne.CanvasObject {
 	state := "启用中"
+	statusColor := macGreen
 	switch {
 	case p.Finished:
 		state = "已结束"
+		statusColor = macOrange
 	case !p.Enabled:
 		state = "已停用"
+		statusColor = macTertiary
 	}
 
 	next := "—"
 	if !p.Finished && !p.MainTime.IsZero() {
 		next = formatTimeCn(schedule.Occurrence(p))
 	}
-	line1 := fmt.Sprintf("周期：%s　下次提醒：%s", model.CycleTitle(p.Cycle), next)
-	line2 := "额外提醒：无"
+	extra := "无"
 	if p.RepeatNum > 0 {
-		line2 = fmt.Sprintf("额外提醒：%d 次 / %s", p.RepeatNum, model.CycleTitle(p.RepeatType))
+		extra = fmt.Sprintf("%d 次 / %s", p.RepeatNum, model.CycleTitle(p.RepeatType))
+	}
+
+	rows := []fyne.CanvasObject{
+		macText("下次提醒  "+next, 13, fyne.TextStyle{}, macLabel),
+		macText(fmt.Sprintf("周期  %s      额外提醒  %s", model.CycleTitle(p.Cycle), extra),
+			12, fyne.TextStyle{}, macSecondary),
 	}
 	if p.Webhook != "" {
-		line2 += "　Webhook：" + shortText(p.Webhook, 42)
+		rows = append(rows, macText("Webhook  "+shortText(p.Webhook, 56), 12, fyne.TextStyle{}, macTertiary))
 	}
 
 	toggleText := "停用"
@@ -105,6 +127,7 @@ func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fy
 		refresh()
 		u.refreshPreview()
 	})
+	toggleBtn.Importance = widget.LowImportance
 
 	testBtn := widget.NewButton("测试 Webhook", func() {
 		if p.Webhook == "" {
@@ -123,6 +146,7 @@ func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fy
 		}
 		dialog.ShowInformation("发送成功", "Webhook 测试消息已发送", u.win)
 	})
+	testBtn.Importance = widget.LowImportance
 
 	delBtn := widget.NewButton("删除", func() {
 		dialog.ShowConfirm("删除提醒", "确定删除「"+p.Title+"」？", func(ok bool) {
@@ -148,13 +172,10 @@ func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fy
 			u.refreshPreview()
 		}, u.win)
 	})
+	delBtn.Importance = widget.LowImportance
 
-	content := container.NewVBox(
-		widget.NewLabel(line1),
-		widget.NewLabel(line2),
-		container.NewHBox(toggleBtn, testBtn, delBtn),
-	)
-	return widget.NewCard(p.Title, "状态："+state, content)
+	rows = append(rows, vgap(2), container.NewHBox(toggleBtn, hgap(4), testBtn, hgap(4), delBtn))
+	return macCard(p.Title, statusTag(state, statusColor), container.NewVBox(rows...))
 }
 
 func shortText(s string, max int) string {

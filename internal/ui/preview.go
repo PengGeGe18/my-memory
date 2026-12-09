@@ -18,12 +18,13 @@ import (
 )
 
 var (
-	colorEvent = color.NRGBA{R: 0x1d, G: 0x4e, B: 0xd8, A: 0xff}
-	colorRest  = color.NRGBA{R: 0xb9, G: 0x1c, B: 0x1c, A: 0xff}
-	colorWork  = color.NRGBA{R: 0xb4, G: 0x53, B: 0x09, A: 0xff}
-	colorMuted = color.NRGBA{R: 0x6b, G: 0x72, B: 0x80, A: 0xff}
-	colorText  = color.NRGBA{R: 0x1f, G: 0x29, B: 0x37, A: 0xff}
-	colorCell  = color.NRGBA{R: 0xf3, G: 0xf5, B: 0xf9, A: 0xff}
+	colorEvent     = macAccent
+	colorRest      = macRed
+	colorWork      = macOrange
+	colorMuted     = macTertiary
+	colorText      = macLabel
+	colorCell      = macSurface
+	colorCellMuted = macBackground
 )
 
 type previewEv struct {
@@ -135,12 +136,22 @@ loop:
 }
 
 func legend() fyne.CanvasObject {
-	items := []fyne.CanvasObject{
-		smallColorText("● 提醒", colorEvent),
-		smallColorText("● 法定休息（休）", colorRest),
-		smallColorText("● 调休上班（班）", colorWork),
-	}
-	return container.NewHBox(items...)
+	return container.NewHBox(
+		legendItem("提醒", colorEvent),
+		hgap(12),
+		legendItem("法定休息（休）", colorRest),
+		hgap(12),
+		legendItem("调休上班（班）", colorWork),
+	)
+}
+
+func legendItem(text string, col color.Color) fyne.CanvasObject {
+	dot := canvas.NewCircle(col)
+	return container.NewHBox(
+		container.NewGridWrap(fyne.NewSize(7, 7), dot),
+		hgap(5),
+		macText(text, 11, fyne.TextStyle{}, macSecondary),
+	)
 }
 
 func smallColorText(text string, col color.Color) fyne.CanvasObject {
@@ -156,11 +167,14 @@ func (p *previewPage) weekView(from time.Time, events map[string][]previewEv, ca
 	start := dateOnly(from)
 	for i := 0; i < 7; i++ {
 		day := start.AddDate(0, 0, i)
-		head := widget.NewLabelWithStyle(names[i]+" "+day.Format("01-02"), fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-		grid.Add(container.NewVBox(head, p.dayDetail(day, events, cal)))
+		head := container.NewCenter(
+			macText(names[i]+" "+day.Format("01-02"), 11, fyne.TextStyle{Bold: true}, macSecondary),
+		)
+		grid.Add(container.NewVBox(head, vgap(4), p.dayDetail(day, events, cal)))
 	}
 	return container.NewVBox(
-		widget.NewLabelWithStyle("未来 1 周", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		macText("未来 1 周", 14, fyne.TextStyle{Bold: true}, macLabel),
+		vgap(6),
 		grid,
 	)
 }
@@ -186,20 +200,23 @@ func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, ca
 	}
 
 	rect := canvas.NewRectangle(colorCell)
-	rect.CornerRadius = 6
+	rect.CornerRadius = 8
+	rect.StrokeColor = macSeparator
+	rect.StrokeWidth = 1
 	rect.SetMinSize(fyne.NewSize(120, 110))
 	return container.NewStack(rect, container.NewPadded(body))
 }
 
 // monthView 渲染一个月的日历
 func (p *previewPage) monthView(month time.Time, from, to time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
-	title := widget.NewLabelWithStyle(month.Format("2006 年 01 月"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title := macText(month.Format("2006 年 01 月"), 15, fyne.TextStyle{Bold: true}, macLabel)
 
-	grid := container.NewGridWithColumns(7)
+	weekHead := container.NewGridWithColumns(7)
 	for _, name := range []string{"一", "二", "三", "四", "五", "六", "日"} {
-		grid.Add(widget.NewLabelWithStyle(name, fyne.TextAlignCenter, fyne.TextStyle{Bold: true}))
+		weekHead.Add(container.NewCenter(macText(name, 11, fyne.TextStyle{Bold: true}, macSecondary)))
 	}
 
+	grid := container.NewGridWithColumns(7)
 	firstWeekday := int(month.Weekday())
 	if firstWeekday == 0 {
 		firstWeekday = 7
@@ -218,24 +235,24 @@ func (p *previewPage) monthView(month time.Time, from, to time.Time, events map[
 		grid.Add(p.dayCell(day, inRange, today, events, cal))
 	}
 
-	return container.NewVBox(title, grid, widget.NewSeparator())
+	return container.NewVBox(
+		title,
+		vgap(10),
+		weekHead,
+		vgap(6),
+		grid,
+		vgap(12),
+		widget.NewSeparator(),
+	)
 }
 
 func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
-	head := container.NewHBox()
-
-	numColor := colorText
-	if !inRange {
-		numColor = colorMuted
-	}
-	num := canvas.NewText(strconv.Itoa(day.Day()), numColor)
-	num.TextSize = 14
-	num.TextStyle = fyne.TextStyle{Bold: day.Equal(today)}
-	head.Add(num)
+	head := container.NewHBox(dayNumber(day, today, inRange))
 
 	if cal != nil {
 		if kind := cal.Get(day); kind != "" {
-			head.Add(smallColorText(kindText(kind), kindColor(kind)))
+			head.Add(hgap(4))
+			head.Add(smallColorText(shortKindText(kind), kindColor(kind)))
 		}
 	}
 
@@ -259,10 +276,39 @@ func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, even
 		}
 	}
 
-	rect := canvas.NewRectangle(colorCell)
-	rect.CornerRadius = 6
+	cellColor := colorCell
+	if !inRange {
+		cellColor = colorCellMuted
+	}
+	rect := canvas.NewRectangle(cellColor)
+	rect.CornerRadius = 8
+	rect.StrokeColor = macSeparator
+	rect.StrokeWidth = 1
 	rect.SetMinSize(fyne.NewSize(100, 84))
 	return container.NewStack(rect, container.NewPadded(body))
+}
+
+// dayNumber 渲染日期数字，今天用蓝色圆点高亮
+func dayNumber(day, today time.Time, inRange bool) fyne.CanvasObject {
+	if day.Equal(today) {
+		bg := canvas.NewRectangle(macAccent)
+		bg.CornerRadius = 8
+		num := macText(strconv.Itoa(day.Day()), 11, fyne.TextStyle{Bold: true}, macWhite)
+		return container.NewGridWrap(fyne.NewSize(18, 18),
+			container.NewStack(bg, container.NewCenter(num)))
+	}
+	col := colorText
+	if !inRange {
+		col = colorMuted
+	}
+	return macText(strconv.Itoa(day.Day()), 13, fyne.TextStyle{}, col)
+}
+
+func shortKindText(kind string) string {
+	if kind == holiday.KindWork {
+		return "班"
+	}
+	return "休"
 }
 
 func kindColor(kind string) color.Color {

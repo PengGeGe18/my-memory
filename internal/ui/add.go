@@ -11,6 +11,8 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"local-reminder/internal/holiday"
@@ -66,21 +68,21 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 		labeled("开始时间 *", f.start),
 		labeled("停止时间（可选）", f.stop),
 	)
-	cycleGroup := widget.NewCard("提醒周期", "", f.cycleGrid)
+	cycleGroup := macCard("提醒周期", nil, f.cycleGrid)
 
 	// 分组二：额外提醒（次数 + 间隔）
 	extraGrid := container.NewGridWithColumns(2,
 		labeled("额外提醒次数", f.repeatNum),
 		labeled("额外提醒间隔", f.repeatType),
 	)
-	extraGroup := widget.NewCard("额外提醒", "", extraGrid)
+	extraGroup := macCard("额外提醒", nil, extraGrid)
 
 	// 分组三：Webhook 通知（类型 + 地址）
 	hookGrid := container.NewGridWithColumns(2,
 		labeled("Webhook 类型", f.webhookType),
 		labeled("Webhook 地址（可选）", f.webhookURL),
 	)
-	hookGroup := widget.NewCard("Webhook 通知", "", hookGrid)
+	hookGroup := macCard("Webhook 通知", nil, hookGrid)
 
 	f.cycle.OnChanged = func(string) { f.applyCycle() }
 	f.cycle.SetSelected(model.CycleTitle(model.CycleDay))
@@ -88,10 +90,9 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 	f.webhookType.SetSelected(webhook.TypeAuto)
 	f.applyCycle()
 
-	hint := widget.NewLabel("时间格式：2026-12-10 09:00。周期倍数为 2 表示每 2 个周期；工作日/单休/大小周会按法定节假日自动跳过（此时不显示周期倍数）。")
-	hint.Wrapping = fyne.TextWrapWord
+	hint := mutedParagraph("时间格式：2026-12-10 09:00。周期倍数为 2 表示每 2 个周期；工作日/单休/大小周会按法定节假日自动跳过（此时不显示周期倍数）。")
 
-	submit := widget.NewButton("创建提醒", func() {
+	submit := widget.NewButtonWithIcon("创建提醒", theme.ContentAddIcon(), func() {
 		cal, _ := u.st.ReadHolidays()
 		p, err := f.build(cal)
 		if err != nil {
@@ -111,19 +112,32 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 		u.refreshList()
 		u.refreshPreview()
 	})
+	submit.Importance = widget.HighImportance
 
 	head := heading("新增提醒", 18)
+	titleGroup := macCard("基本信息", nil, labeled("标题 *", f.title))
 
 	body := container.NewVBox(
 		head,
-		labeled("标题 *", f.title),
+		vgap(12),
+		titleGroup,
+		vgap(12),
 		cycleGroup,
+		vgap(12),
 		extraGroup,
+		vgap(12),
 		hookGroup,
+		vgap(10),
 		hint,
-		container.NewHBox(submit),
 	)
-	return container.NewVScroll(container.NewPadded(body))
+
+	footer := container.NewPadded(container.NewHBox(layout.NewSpacer(), submit))
+	return container.NewBorder(
+		nil,
+		container.NewVBox(widget.NewSeparator(), footer),
+		nil, nil,
+		container.NewVScroll(container.NewPadded(body)),
+	)
 }
 
 func (f *addForm) applyCycle() {
@@ -229,8 +243,11 @@ func (f *addForm) build(cal *holiday.Calendar) (*model.Plan, error) {
 }
 
 func labeled(text string, obj fyne.CanvasObject) fyne.CanvasObject {
-	label := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	return container.NewVBox(label, obj)
+	return container.NewVBox(
+		macText(text, 12, fyne.TextStyle{Bold: true}, macSecondary),
+		vgap(4),
+		obj,
+	)
 }
 
 func optionTitles(opts []model.Option) []string {
