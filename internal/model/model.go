@@ -53,6 +53,21 @@ var RepeatTypes = []Option{
 	{CycleMinute, "1分钟"},
 }
 
+// Webhook 独立的通知配置，可被多个提醒复用
+type Webhook struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	URL       string    `json:"url"`
+	Type      string    `json:"type"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// Settings 用户偏好设置
+type Settings struct {
+	Language string `json:"language"` // zh / en
+}
+
 // Plan 提醒计划
 type Plan struct {
 	ID          string     `json:"id"`
@@ -66,6 +81,7 @@ type Plan struct {
 	RepeatType  string     `json:"repeatType,omitempty"`
 	StartTime   time.Time  `json:"startTime"`
 	StopTime    *time.Time `json:"stopTime,omitempty"`
+	WebhookID   string     `json:"webhookId,omitempty"`
 	Webhook     string     `json:"webhook,omitempty"`
 	WebhookType string     `json:"webhookType,omitempty"`
 	// MainTime 当前版本（主提醒）的触发时间
@@ -115,7 +131,8 @@ func (p *Plan) ApplyState(s PlanState) {
 
 // DB 本地数据文件结构
 type DB struct {
-	Plans []*Plan `json:"plans"`
+	Plans    []*Plan    `json:"plans"`
+	Webhooks []*Webhook `json:"webhooks,omitempty"`
 }
 
 // LogEntry 提醒日志

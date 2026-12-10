@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"os"
+	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -30,11 +32,14 @@ func Run(st *store.Store) {
 	a := app.New()
 	a.Settings().SetTheme(newMacTheme())
 
-	win := a.NewWindow("本地定时提醒")
+	win := a.NewWindow(" ")
 	win.Resize(fyne.NewSize(1180, 780))
 	win.SetMaster()
 
 	u := &appUI{st: st, win: win, page: "list"}
+	if s := st.ReadSettings(); s.Language != "" {
+		lang = s.Language
+	}
 	u.holidayLabel = widget.NewLabel(holidaySummary(st))
 	u.render()
 	win.CenterOnScreen()
@@ -49,24 +54,29 @@ func (u *appUI) render() {
 		page = newAddPage(u)
 	case "preview":
 		page = newPreviewPage(u)
+	case "webhooks":
+		page = newWebhookListPage(u)
+	case "webhook-add":
+		page = newWebhookAddPage(u)
+	case "settings":
+		page = newSettingsPage(u)
 	default:
 		page = newListPage(u)
 	}
 
 	content := container.NewBorder(
-		container.NewVBox(u.toolbar(), vgap(14)),
+		u.toolbar(),
 		nil, nil, nil,
 		page,
 	)
 
-	sidePanel := macSurfaceBox(macSidebar, 12, u.sidebar())
-	mainPanel := macSurfaceBox(macSurface, 12, content)
+	sidePanel := macFlatBox(macSidebar, 12, u.sidebar())
 
-	u.win.SetContent(container.NewBorder(
-		nil, nil,
-		container.NewPadded(sidePanel), nil,
-		container.NewPadded(mainPanel),
-	))
+	// 侧边栏与内容区之间只保留较窄的间距
+	side := inset(10, 10, 0, 10, sidePanel)
+	main := inset(10, 10, 10, 10, content)
+
+	u.win.SetContent(container.NewBorder(nil, nil, side, nil, main))
 }
 
 func (u *appUI) goPage(page string) {
@@ -76,45 +86,48 @@ func (u *appUI) goPage(page string) {
 
 // sidebar 左侧导航栏
 func (u *appUI) sidebar() fyne.CanvasObject {
-	brand := container.NewBorder(
-		nil, nil,
-		container.NewHBox(iconTile("◷", macAccent, 36), hgap(9)),
-		nil,
-		container.NewVBox(
-			macText("本地定时提醒", 14, fyne.TextStyle{Bold: true}, macLabel),
-			macText("支持节假日与 Webhook 通知", 11, fyne.TextStyle{}, macSecondary),
-		),
+	top := tightVBox(2,
+		u.navButton(theme.ListIcon(), T("提醒列表", "Reminders"), "list"),
+		vgap(2),
+		u.navButton(theme.MediaPlayIcon(), T("预览", "Preview"), "preview"),
+		vgap(2),
+		u.navButton(theme.MailSendIcon(), T("Webhook 列表", "Webhooks"), "webhooks"),
 	)
+	bottom := tightVBox(0, u.navButton(theme.SettingsIcon(), T("设置", "Settings"), "settings"))
 
-	min := canvas.NewRectangle(color.Transparent)
-	min.SetMinSize(fyne.NewSize(180, 1))
-
-	nav := container.NewVBox(
-		brand,
-		vgap(16),
-		u.navButton("☷  提醒列表", "list"),
-		vgap(4),
-		u.navButton("＋  新增提醒", "create"),
-		vgap(4),
-		u.navButton("⊞  触发预览", "preview"),
-		vgap(12),
-		min,
-	)
-
-	return nav
+	// 固定最小宽度，避免侧边栏随内容收缩
+	minWidth := canvas.NewRectangle(color.Transparent)
+	minWidth.SetMinSize(fyne.NewSize(180, 1))
+	return container.NewStack(minWidth, container.NewBorder(nil, bottom, nil, nil, top))
 }
 
-func (u *appUI) navButton(text, page string) fyne.CanvasObject {
+func (u *appUI) navButton(icon fyne.Resource, text, page string) fyne.CanvasObject {
 	btn := widget.NewButton("", func() { u.goPage(page) })
 	btn.Importance = widget.LowImportance
 
 	col := macLabel
-	if u.page == page {
+	active := u.navActive(page)
+	var iconObj fyne.CanvasObject
+	if active {
 		col = macAccent
+		iconObj = widget.NewIcon(theme.NewPrimaryThemedResource(icon))
+	} else {
+		iconObj = widget.NewIcon(icon)
 	}
-	row := container.NewPadded(container.NewHBox(macText(text, 14, fyne.TextStyle{}, col)))
+	tall := canvas.NewRectangle(color.Transparent)
+	tall.SetMinSize(fyne.NewSize(1, 50))
+	row := container.NewStack(tall, container.NewPadded(container.NewVBox(
+		layout.NewSpacer(),
+		container.NewHBox(
+			hgap(8),
+			iconObj,
+			hgap(8),
+			macText(text, 15, fyne.TextStyle{}, col),
+		),
+		layout.NewSpacer(),
+	)))
 
-	if u.page == page {
+	if active {
 		bg := canvas.NewRectangle(macSelection)
 		bg.CornerRadius = 8
 		return container.NewStack(btn, bg, row)
@@ -122,32 +135,45 @@ func (u *appUI) navButton(text, page string) fyne.CanvasObject {
 	return container.NewStack(btn, row)
 }
 
+// navActive 判断导航项是否高亮（子页面归属到对应列表）
+func (u *appUI) navActive(page string) bool {
+	switch page {
+	case "list":
+		return u.page == "list" || u.page == "create"
+	case "preview":
+		return u.page == "preview"
+	case "webhooks":
+		return u.page == "webhooks" || u.page == "webhook-add"
+	}
+	return u.page == page
+}
+
 // toolbar 页面顶部的标题、说明与节假日操作区
 func (u *appUI) toolbar() fyne.CanvasObject {
 	titles := map[string]string{
-		"list":    "提醒列表",
-		"create":  "新增提醒",
-		"preview": "触发预览",
+		"list":        T("提醒列表", "Reminders"),
+		"create":      T("新增提醒", "New Reminder"),
+		"preview":     T("预览", "Preview"),
+		"webhooks":    T("Webhook 列表", "Webhooks"),
+		"webhook-add": T("新增 Webhook", "New Webhook"),
+		"settings":    T("设置", "Settings"),
 	}
 	subtitles := map[string]string{
-		"list":    "管理您的定时提醒任务",
-		"create":  "创建一个新的定时提醒任务",
-		"preview": "查看未来的触发日期",
+		"list":        T("管理您的定时提醒任务", "Manage your scheduled reminders"),
+		"create":      T("创建一个新的定时提醒任务", "Create a new scheduled reminder"),
+		"preview":     T("查看未来的触发日期", "See upcoming trigger dates"),
+		"webhooks":    T("集中管理 Webhook 通知地址", "Manage webhook endpoints"),
+		"webhook-add": T("添加一个可复用的 Webhook", "Add a reusable webhook"),
+		"settings":    T("调整语言与节假日", "Language and holidays"),
 	}
 
-	syncBtn := widget.NewButtonWithIcon("同步节假日", theme.ViewRefreshIcon(), u.syncHolidays)
-
-	titleBox := container.NewVBox(
-		macText(titles[u.page], 19, fyne.TextStyle{Bold: true}, macLabel),
-		vgap(2),
-		macText(subtitles[u.page], 12, fyne.TextStyle{}, macSecondary),
+	titleBox := tightVBox(1,
+		macText(titles[u.page], 20, fyne.TextStyle{Bold: true}, macLabel),
+		macText(subtitles[u.page], 13, fyne.TextStyle{}, macSecondary),
 	)
 
-	return container.NewBorder(
-		nil, nil, nil,
-		container.NewCenter(container.NewHBox(u.holidayLabel, hgap(8), syncBtn)),
-		container.NewPadded(titleBox),
-	)
+	// 标题相对卡片再缩进一点，并收紧标题与下方内容的间距
+	return inset(6, 6, 0, 16, titleBox)
 }
 
 func (u *appUI) syncHolidays() {
@@ -161,24 +187,26 @@ func (u *appUI) syncHolidays() {
 		return
 	}
 	u.holidayLabel.SetText(holidaySummary(u.st))
-	dialog.ShowInformation("同步完成", fmt.Sprintf("已同步 %d 条法定节假日", cal.Count()), u.win)
+	dialog.ShowInformation(T("同步完成", "Sync complete"),
+		T(fmt.Sprintf("已同步 %d 条法定节假日", cal.Count()), fmt.Sprintf("Synced %d holidays", cal.Count())), u.win)
 }
 
 // macOS 浅色系统配色
 var (
-	macBackground     = color.NRGBA{R: 0xEE, G: 0xF0, B: 0xF8, A: 0xFF}
-	macSidebar        = color.NRGBA{R: 0xE9, G: 0xEC, B: 0xF6, A: 0xFF}
-	macSurface        = color.NRGBA{R: 0xFD, G: 0xFD, B: 0xFE, A: 0xFF}
-	macLabel          = color.NRGBA{R: 0x1D, G: 0x1D, B: 0x1F, A: 0xFF}
-	macSecondary      = color.NRGBA{R: 0x6E, G: 0x6E, B: 0x73, A: 0xFF}
-	macTertiary       = color.NRGBA{R: 0x86, G: 0x86, B: 0x8B, A: 0xFF}
+	macBackground = color.NRGBA{R: 0xEE, G: 0xF0, B: 0xF8, A: 0xFF}
+	macSidebar    = color.NRGBA{R: 0xE9, G: 0xEC, B: 0xF6, A: 0xFF}
+	macSurface    = color.NRGBA{R: 0xFD, G: 0xFD, B: 0xFE, A: 0xFF}
+
+	macLabel     = color.NRGBA{R: 0x1D, G: 0x1D, B: 0x1F, A: 0xFF}
+	macSecondary = color.NRGBA{R: 0x6E, G: 0x6E, B: 0x73, A: 0xFF}
+	macTertiary  = color.NRGBA{R: 0x86, G: 0x86, B: 0x8B, A: 0xFF}
+
 	macAccent         = color.NRGBA{R: 0x00, G: 0x7A, B: 0xFF, A: 0xFF}
 	macSelection      = color.NRGBA{R: 0xD5, G: 0xE2, B: 0xFE, A: 0xFF}
 	macWhite          = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
-	macHover          = color.NRGBA{R: 0xE6, G: 0xE6, B: 0xEB, A: 0xFF}
 	macPressed        = color.NRGBA{R: 0xDC, G: 0xDC, B: 0xE3, A: 0xFF}
-	macSeparator      = color.NRGBA{R: 0xD8, G: 0xD8, B: 0xDC, A: 0xFF}
-	macInputBorder    = color.NRGBA{R: 0xD2, G: 0xD2, B: 0xD7, A: 0xFF}
+	macSeparator      = color.NRGBA{R: 0xEC, G: 0xEC, B: 0xF0, A: 0xFF}
+	macField          = color.NRGBA{R: 0xF4, G: 0xF5, B: 0xF8, A: 0xFF}
 	macButton         = color.NRGBA{R: 0xEB, G: 0xEB, B: 0xF0, A: 0xFF}
 	macDisabled       = color.NRGBA{R: 0x8E, G: 0x8E, B: 0x93, A: 0xFF}
 	macDisabledButton = color.NRGBA{R: 0xF2, G: 0xF2, B: 0xF4, A: 0xFF}
@@ -191,7 +219,7 @@ var (
 	macOrangeBg       = color.NRGBA{R: 0xFF, G: 0xF4, B: 0xE5, A: 0xFF}
 	macGrayBg         = color.NRGBA{R: 0xF2, G: 0xF2, B: 0xF4, A: 0xFF}
 	macScrollBar      = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x33}
-	macShadow         = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x12}
+	macShadow         = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x14}
 )
 
 // macTheme 在 Fyne 浅色主题基础上覆盖为 macOS 风格的配色、圆角与字号
@@ -207,8 +235,9 @@ func (t *macTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) co
 		return macButton
 	case theme.ColorNameDisabledButton:
 		return macDisabledButton
-	case theme.ColorNameInputBackground, theme.ColorNameOverlayBackground,
-		theme.ColorNameMenuBackground, theme.ColorNameHeaderBackground:
+	case theme.ColorNameInputBackground:
+		return macField
+	case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground, theme.ColorNameHeaderBackground:
 		return macSurface
 	case theme.ColorNameForeground:
 		return macLabel
@@ -219,19 +248,22 @@ func (t *macTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) co
 		return macDisabled
 	case theme.ColorNamePlaceHolder:
 		return macTertiary
-	case theme.ColorNamePrimary, theme.ColorNameHyperlink, theme.ColorNameFocus:
+	case theme.ColorNamePrimary, theme.ColorNameHyperlink:
 		return macAccent
+	case theme.ColorNameFocus:
+		return macField
 	case theme.ColorNameSelection:
 		return macSelection
 	case theme.ColorNameHover:
-		return macHover
+		return color.Transparent
 	case theme.ColorNamePressed:
 		return macPressed
-	case theme.ColorNameSeparator, theme.ColorNameInnerWindowBorder,
-		theme.ColorNameInnerWindowBorderInactive:
+	case theme.ColorNameSeparator:
 		return macSeparator
+	case theme.ColorNameInnerWindowBorder, theme.ColorNameInnerWindowBorderInactive:
+		return color.Transparent
 	case theme.ColorNameInputBorder:
-		return macInputBorder
+		return color.Transparent
 	case theme.ColorNameShadow:
 		return macShadow
 	case theme.ColorNameError:
@@ -251,17 +283,17 @@ func (t *macTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) co
 func (t *macTheme) Size(name fyne.ThemeSizeName) float32 {
 	switch name {
 	case theme.SizeNameText:
-		return 14
+		return 15
 	case theme.SizeNameHeadingText:
-		return 16
+		return 17
 	case theme.SizeNameSubHeadingText:
-		return 14
+		return 15
 	case theme.SizeNameCaptionText:
-		return 12
+		return 13
 	case theme.SizeNamePadding:
-		return 10
+		return 1
 	case theme.SizeNameInnerPadding:
-		return 6
+		return 10
 	case theme.SizeNameInputBorder:
 		return 1
 	case theme.SizeNameInputRadius:
@@ -281,7 +313,7 @@ func (t *macTheme) Size(name fyne.ThemeSizeName) float32 {
 	case theme.SizeNameSeparatorThickness:
 		return 1
 	case theme.SizeNameLineSpacing:
-		return 4
+		return 2
 	case theme.SizeNameScrollBar:
 		return 8
 	case theme.SizeNameScrollBarSmall:
@@ -289,13 +321,58 @@ func (t *macTheme) Size(name fyne.ThemeSizeName) float32 {
 	case theme.SizeNameScrollBarRadius:
 		return 4
 	case theme.SizeNameInlineIcon:
-		return 18
+		return 22
 	}
 	return t.Theme.Size(name)
 }
 
 func newMacTheme() fyne.Theme {
 	return &macTheme{Theme: theme.LightTheme()}
+}
+
+var (
+	macFontOnce       sync.Once
+	macFontRegular    fyne.Resource
+	macFontItalic     fyne.Resource
+	macFontBold       fyne.Resource
+	macFontBoldItalic fyne.Resource
+)
+
+// macSystemFont 加载 macOS 系统字体（Arial 字族），保证常规、粗体、斜体都来自系统
+func macSystemFont(style fyne.TextStyle) fyne.Resource {
+	macFontOnce.Do(func() {
+		macFontRegular = readFontResource("/System/Library/Fonts/Supplemental/Arial.ttf", "Arial.ttf")
+		macFontItalic = readFontResource("/System/Library/Fonts/Supplemental/Arial Italic.ttf", "ArialItalic.ttf")
+		macFontBold = readFontResource("/System/Library/Fonts/Supplemental/Arial Bold.ttf", "ArialBold.ttf")
+		macFontBoldItalic = readFontResource("/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", "ArialBoldItalic.ttf")
+	})
+	switch {
+	case style.Bold && style.Italic:
+		return macFontBoldItalic
+	case style.Bold:
+		return macFontBold
+	case style.Italic:
+		return macFontItalic
+	}
+	return macFontRegular
+}
+
+func readFontResource(path, name string) fyne.Resource {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return fyne.NewStaticResource(name, b)
+}
+
+// Font 所有文本样式统一使用系统自带字体；文件缺失时回退到内置字体
+func (t *macTheme) Font(style fyne.TextStyle) fyne.Resource {
+	if !style.Monospace && !style.Symbol {
+		if f := macSystemFont(style); f != nil {
+			return f
+		}
+	}
+	return t.Theme.Font(style)
 }
 
 // macText 生成指定字号、字重与颜色的文本
@@ -319,33 +396,45 @@ func mutedParagraph(text string) *widget.RichText {
 	return rt
 }
 
-// macSurfaceBox 生成带圆角、描边与阴影的面板
-func macSurfaceBox(bgColor color.Color, radius float32, content fyne.CanvasObject) fyne.CanvasObject {
-	bg := canvas.NewRectangle(bgColor)
-	bg.CornerRadius = radius
-	bg.StrokeColor = macSeparator
-	bg.StrokeWidth = 1
+// macBox 生成内容卡片
+func macBox(content fyne.CanvasObject) fyne.CanvasObject {
+	return macBoxWithPadding(content, 10, 20)
+}
+
+// macBoxWithPadding 生成内容卡片，可分别指定水平与垂直内边距
+func macBoxWithPadding(content fyne.CanvasObject, hpad, vpad float32) fyne.CanvasObject {
+	bg := canvas.NewRectangle(macSurface)
+	bg.CornerRadius = 10
 	bg.Shadow = canvas.Shadow{
 		Color:      macShadow,
-		BlurRadius: 14,
+		BlurRadius: 16,
+		Offset:     fyne.NewPos(0, 2),
+		Variant:    canvas.DropShadow,
+	}
+	return container.NewStack(bg, inset(hpad, vpad, hpad, vpad, content))
+}
+
+// macFlatBox 生成无描边、无边框的平面面板
+func macFlatBox(bgColor color.Color, radius float32, content fyne.CanvasObject) fyne.CanvasObject {
+	bg := canvas.NewRectangle(bgColor)
+	bg.CornerRadius = radius
+	bg.Shadow = canvas.Shadow{
+		Color:      macShadow,
+		BlurRadius: 16,
 		Offset:     fyne.NewPos(0, 2),
 		Variant:    canvas.DropShadow,
 	}
 	return container.NewStack(bg, container.NewPadded(content))
 }
 
-// macBox 生成内容卡片
-func macBox(content fyne.CanvasObject) fyne.CanvasObject {
-	return macSurfaceBox(macSurface, 10, content)
-}
-
 // macCard 生成带蓝色圆点的分组卡片，accessory 显示在标题右侧
 func macCard(title string, accessory fyne.CanvasObject, content fyne.CanvasObject) fyne.CanvasObject {
-	dot := container.NewGridWrap(fyne.NewSize(6, 6), canvas.NewCircle(macAccent))
+	dot := container.New(insetLayout{top: 2},
+		container.NewCenter(container.NewGridWrap(fyne.NewSize(10, 10), canvas.NewCircle(macAccent))))
 
 	head := container.NewHBox(
 		dot,
-		hgap(7),
+		hgap(1), // 原点和标题直接的距离
 		macText(title, 15, fyne.TextStyle{Bold: true}, macLabel),
 		layout.NewSpacer(),
 	)
@@ -353,12 +442,10 @@ func macCard(title string, accessory fyne.CanvasObject, content fyne.CanvasObjec
 		head.Add(accessory)
 	}
 
-	inner := container.NewVBox(head)
-	if content != nil {
-		inner.Add(vgap(10))
-		inner.Add(content)
+	if content == nil {
+		return macBoxWithPadding(head, 14, 16)
 	}
-	return macBox(inner)
+	return macBoxWithPadding(tightVBox(26, head, content), 14, 16)
 }
 
 // iconTile 生成圆角图标块
@@ -366,7 +453,7 @@ func iconTile(symbol string, bg color.Color, size float32) fyne.CanvasObject {
 	rect := canvas.NewRectangle(bg)
 	rect.CornerRadius = size * 0.28
 	rect.SetMinSize(fyne.NewSize(size, size))
-	icon := macText(symbol, size*0.42, fyne.TextStyle{Bold: true}, macWhite)
+	icon := macText(symbol, size*0.5, fyne.TextStyle{Bold: true}, macWhite)
 	return container.NewGridWrap(fyne.NewSize(size, size),
 		container.NewStack(rect, container.NewCenter(icon)))
 }
@@ -374,12 +461,12 @@ func iconTile(symbol string, bg color.Color, size float32) fyne.CanvasObject {
 // statusPill 生成圆角状态标签
 func statusPill(text string, fg, bg color.Color) fyne.CanvasObject {
 	dot := container.NewGridWrap(fyne.NewSize(6, 6), canvas.NewCircle(fg))
-	row := container.NewHBox(dot, hgap(5), macText(text, 12, fyne.TextStyle{Bold: true}, fg))
+	row := container.NewHBox(dot, hgap(5), macText(text, 13, fyne.TextStyle{Bold: true}, fg))
 
 	min := row.MinSize()
 	rect := canvas.NewRectangle(bg)
 	rect.CornerRadius = 9
-	rect.SetMinSize(fyne.NewSize(min.Width+20, 22))
+	rect.SetMinSize(fyne.NewSize(min.Width+20, 24))
 	return container.NewStack(rect, container.NewCenter(row))
 }
 
@@ -410,10 +497,102 @@ func hgap(w float32) fyne.CanvasObject {
 	return r
 }
 
+// gapLayout 以固定间距纵向排列的布局，避免 VBox 默认的大间距
+type gapLayout struct {
+	gap float32
+}
+
+func (l gapLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	w, h := float32(0), float32(0)
+	for i, o := range objs {
+		m := o.MinSize()
+		if m.Width > w {
+			w = m.Width
+		}
+		h += m.Height
+		if i > 0 {
+			h += l.gap
+		}
+	}
+	return fyne.NewSize(w, h)
+}
+
+func (l gapLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	y := float32(0)
+	for i, o := range objs {
+		if i > 0 {
+			y += l.gap
+		}
+		h := o.MinSize().Height
+		o.Move(fyne.NewPos(0, y))
+		o.Resize(fyne.NewSize(size.Width, h))
+		y += h
+	}
+}
+
+// tightVBox 以固定间距纵向排列对象
+func tightVBox(gap float32, objs ...fyne.CanvasObject) *fyne.Container {
+	return container.New(gapLayout{gap}, objs...)
+}
+
+// insetLayout 按指定像素设置四周边距，避免 Border/VBox 默认间距叠加
+type insetLayout struct {
+	left, top, right, bottom float32
+}
+
+func (l insetLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	w, h := float32(0), float32(0)
+	for _, o := range objs {
+		m := o.MinSize()
+		if m.Width > w {
+			w = m.Width
+		}
+		if m.Height > h {
+			h = m.Height
+		}
+	}
+	return fyne.NewSize(w+l.left+l.right, h+l.top+l.bottom)
+}
+
+func (l insetLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	w := size.Width - l.left - l.right
+	h := size.Height - l.top - l.bottom
+	for _, o := range objs {
+		o.Move(fyne.NewPos(l.left, l.top))
+		o.Resize(fyne.NewSize(w, h))
+	}
+}
+
+// inset 生成带固定四周边距的容器
+func inset(left, top, right, bottom float32, obj fyne.CanvasObject) *fyne.Container {
+	return container.New(insetLayout{left: left, top: top, right: right, bottom: bottom}, obj)
+}
+
+// leftCenterLayout 左对齐、垂直居中，用于固定宽度的表单标签
+type leftCenterLayout struct{}
+
+func (leftCenterLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	if len(objs) == 0 {
+		return fyne.Size{}
+	}
+	return objs[0].MinSize()
+}
+
+func (leftCenterLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		m := o.MinSize()
+		o.Move(fyne.NewPos(0, (size.Height-m.Height)/2))
+		o.Resize(m)
+	}
+}
+
 func holidaySummary(st *store.Store) string {
 	cal, err := st.ReadHolidays()
 	if err != nil || cal == nil || cal.Count() == 0 {
-		return "法定节假日：未同步"
+		return T("法定节假日：未同步", "Holidays: not synced")
 	}
-	return fmt.Sprintf("法定节假日：%d 条（更新于 %s）", cal.Count(), cal.UpdatedAt.Format("01-02 15:04"))
+	return T(
+		fmt.Sprintf("法定节假日：%d 条（更新于 %s）", cal.Count(), cal.UpdatedAt.Format("01-02 15:04")),
+		fmt.Sprintf("Holidays: %d (updated %s)", cal.Count(), cal.UpdatedAt.Format("01-02 15:04")),
+	)
 }

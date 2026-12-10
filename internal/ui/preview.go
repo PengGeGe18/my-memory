@@ -38,9 +38,10 @@ type previewEv struct {
 }
 
 type previewPage struct {
-	u    *appUI
-	box  *fyne.Container
-	days int
+	u      *appUI
+	box    *fyne.Container
+	scroll *container.Scroll
+	days   int
 }
 
 // newPreviewPage 触发预览页（1 周 / 1 月 / 3 月日历）
@@ -53,9 +54,9 @@ func newPreviewPage(u *appUI) fyne.CanvasObject {
 		label string
 		days  int
 	}{
-		{"未来 1 周", 7},
-		{"未来 1 月", 30},
-		{"未来 3 月", 90},
+		{T("未来 1 周", "Next 7 days"), 7},
+		{T("未来 1 月", "Next 30 days"), 30},
+		{T("未来 3 月", "Next 90 days"), 90},
 	} {
 		opt := opt
 		btn := widget.NewButton(opt.label, func() {
@@ -69,6 +70,9 @@ func newPreviewPage(u *appUI) fyne.CanvasObject {
 				b.Refresh()
 			}
 			p.render()
+			if p.scroll != nil {
+				p.scroll.ScrollToTop()
+			}
 		})
 		if opt.days == p.days {
 			btn.Importance = widget.HighImportance
@@ -79,14 +83,16 @@ func newPreviewPage(u *appUI) fyne.CanvasObject {
 		seg.Add(btn)
 	}
 
-	refresh := widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), p.render)
+	refresh := widget.NewButtonWithIcon(T("刷新", "Refresh"), theme.ViewRefreshIcon(), p.render)
 	top := container.NewHBox(legend(), layout.NewSpacer(), seg, hgap(8), refresh)
 
 	p.render()
+	scroll := container.NewVScroll(container.NewVBox(vgap(14), p.box))
+	p.scroll = scroll
 	return container.NewBorder(
 		container.NewPadded(top),
 		nil, nil, nil,
-		container.NewVScroll(container.NewPadded(p.box)),
+		scroll,
 	)
 }
 
@@ -95,7 +101,7 @@ func (p *previewPage) render() {
 
 	db, _, err := p.u.st.Read()
 	if err != nil {
-		p.box.Add(widget.NewLabel("读取提醒失败: " + err.Error()))
+		p.box.Add(widget.NewLabel(T("读取提醒失败: ", "Failed to load reminders: ") + err.Error()))
 		p.box.Refresh()
 		return
 	}
@@ -145,7 +151,7 @@ loop:
 	}
 
 	if total == 0 {
-		p.box.Add(widget.NewLabel("所选范围内没有已启用的提醒。"))
+		p.box.Add(widget.NewLabel(T("所选范围内没有已启用的提醒。", "No active reminders in this range.")))
 		p.box.Add(vgap(8))
 	}
 
@@ -153,7 +159,10 @@ loop:
 		p.box.Add(p.weekView(now, events, cal))
 	} else {
 		month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
-		for !month.After(to) {
+		for i := 0; !month.After(to); i++ {
+			if i > 0 {
+				p.box.Add(vgap(14))
+			}
 			p.box.Add(p.monthView(month, now, to, events, cal))
 			month = month.AddDate(0, 1, 0)
 		}
@@ -163,18 +172,18 @@ loop:
 
 func legend() fyne.CanvasObject {
 	return container.NewHBox(
-		legendItem("提醒", colorEvent),
+		legendItem(T("提醒", "Reminder"), colorEvent),
 		hgap(12),
-		legendItem("法定休息（休）", colorRest),
+		legendItem(T("法定休息（休）", "Holiday (Rest)"), colorRest),
 		hgap(12),
-		legendItem("调休上班（班）", colorWork),
+		legendItem(T("调休上班（班）", "Adjusted workday"), colorWork),
 	)
 }
 
 func legendItem(text string, col color.Color) fyne.CanvasObject {
 	dot := canvas.NewCircle(col)
 	return container.NewHBox(
-		container.NewGridWrap(fyne.NewSize(7, 7), dot),
+		container.NewCenter(container.NewGridWrap(fyne.NewSize(7, 7), dot)),
 		hgap(5),
 		macText(text, 12, fyne.TextStyle{}, macSecondary),
 	)
@@ -189,7 +198,7 @@ func smallColorText(text string, col color.Color) fyne.CanvasObject {
 // weekView 未来 1 周：7 列展示每天的提醒
 func (p *previewPage) weekView(from time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
 	grid := container.NewGridWithColumns(7)
-	names := []string{"周一", "周二", "周三", "周四", "周五", "周六", "周日"}
+	names := calendarWeekdays()
 	start := dateOnly(from)
 	for i := 0; i < 7; i++ {
 		day := start.AddDate(0, 0, i)
@@ -198,11 +207,11 @@ func (p *previewPage) weekView(from time.Time, events map[string][]previewEv, ca
 		)
 		grid.Add(container.NewVBox(head, vgap(4), p.dayDetail(day, events, cal)))
 	}
-	return container.NewVBox(
-		macText("未来 1 周", 15, fyne.TextStyle{Bold: true}, macLabel),
-		vgap(6),
+	return macBoxWithPadding(container.NewVBox(
+		macText(T("未来 1 周", "Next 7 days"), 15, fyne.TextStyle{Bold: true}, macLabel),
+		vgap(8),
 		grid,
-	)
+	), 16, 16)
 }
 
 func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
@@ -211,7 +220,7 @@ func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, ca
 
 	if cal != nil {
 		if kind := cal.Get(day); kind != "" {
-			body.Add(smallColorText(kindText(kind), kindColor(kind)))
+			body.Add(smallColorText(holidayKindText(kind), kindColor(kind)))
 		}
 	}
 	for _, e := range events[key] {
@@ -222,7 +231,7 @@ func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, ca
 		body.Add(smallColorText(text, colorEvent))
 	}
 	if len(events[key]) == 0 {
-		body.Add(smallColorText("无提醒", colorMuted))
+		body.Add(smallColorText(T("无提醒", "No reminders"), colorMuted))
 	}
 
 	cellColor := colorCell
@@ -235,18 +244,16 @@ func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, ca
 
 	rect := canvas.NewRectangle(cellColor)
 	rect.CornerRadius = 8
-	rect.StrokeColor = macSeparator
-	rect.StrokeWidth = 1
-	rect.SetMinSize(fyne.NewSize(120, 110))
+	rect.SetMinSize(fyne.NewSize(120, 96))
 	return container.NewStack(rect, container.NewPadded(body))
 }
 
 // monthView 渲染一个月的日历
 func (p *previewPage) monthView(month time.Time, from, to time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
-	title := macText(month.Format("2006 年 01 月"), 16, fyne.TextStyle{Bold: true}, macLabel)
+	title := macText(monthTitle(month), 16, fyne.TextStyle{Bold: true}, macLabel)
 
 	weekHead := container.NewGridWithColumns(7)
-	for _, name := range []string{"一", "二", "三", "四", "五", "六", "日"} {
+	for _, name := range calendarWeekdays() {
 		weekHead.Add(container.NewCenter(macText(name, 12, fyne.TextStyle{Bold: true}, macSecondary)))
 	}
 
@@ -269,15 +276,13 @@ func (p *previewPage) monthView(month time.Time, from, to time.Time, events map[
 		grid.Add(p.dayCell(day, inRange, today, events, cal))
 	}
 
-	return container.NewVBox(
+	return macBoxWithPadding(container.NewVBox(
 		title,
 		vgap(10),
 		weekHead,
-		vgap(6),
-		grid,
 		vgap(12),
-		widget.NewSeparator(),
-	)
+		grid,
+	), 16, 16)
 }
 
 func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
@@ -286,27 +291,19 @@ func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, even
 	if cal != nil {
 		if kind := cal.Get(day); kind != "" {
 			head.Add(hgap(4))
-			head.Add(smallColorText(shortKindText(kind), kindColor(kind)))
+			head.Add(smallColorText(holidayKindShort(kind), kindColor(kind)))
 		}
 	}
 
 	body := container.NewVBox(head)
 	key := day.Format("2006-01-02")
-	shown := 0
 	if inRange {
 		for _, e := range events[key] {
-			if shown >= 2 {
-				break
-			}
 			text := e.time + " " + shortText(e.title, 6)
 			if e.count > 1 {
 				text += fmt.Sprintf(" ×%d", e.count)
 			}
 			body.Add(smallColorText(text, colorEvent))
-			shown++
-		}
-		if len(events[key]) > shown {
-			body.Add(smallColorText(fmt.Sprintf("+%d 更多", len(events[key])-shown), colorMuted))
 		}
 	}
 
@@ -321,9 +318,7 @@ func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, even
 	}
 	rect := canvas.NewRectangle(cellColor)
 	rect.CornerRadius = 8
-	rect.StrokeColor = macSeparator
-	rect.StrokeWidth = 1
-	rect.SetMinSize(fyne.NewSize(100, 84))
+	rect.SetMinSize(fyne.NewSize(100, 76))
 	return container.NewStack(rect, container.NewPadded(body))
 }
 
@@ -367,25 +362,11 @@ func isRestDay(day time.Time, cal *holiday.Calendar) bool {
 	return day.Weekday() == time.Saturday || day.Weekday() == time.Sunday
 }
 
-func shortKindText(kind string) string {
-	if kind == holiday.KindWork {
-		return "班"
-	}
-	return "休"
-}
-
 func kindColor(kind string) color.Color {
 	if kind == holiday.KindWork {
 		return colorWork
 	}
 	return colorRest
-}
-
-func kindText(kind string) string {
-	if kind == holiday.KindWork {
-		return "班（调休上班）"
-	}
-	return "休（法定休息）"
 }
 
 func dateOnly(t time.Time) time.Time {

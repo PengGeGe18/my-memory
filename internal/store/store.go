@@ -18,6 +18,7 @@ const (
 	plansFile    = "plans.json"
 	logsFile     = "reminders.jsonl"
 	holidaysFile = "holidays.json"
+	settingsFile = "settings.json"
 	lockDir      = ".store.lock"
 )
 
@@ -43,6 +44,7 @@ func (s *Store) Dir() string { return s.dir }
 func (s *Store) plansPath() string    { return filepath.Join(s.dir, plansFile) }
 func (s *Store) logsPath() string     { return filepath.Join(s.dir, logsFile) }
 func (s *Store) holidaysPath() string { return filepath.Join(s.dir, holidaysFile) }
+func (s *Store) settingsPath() string { return filepath.Join(s.dir, settingsFile) }
 
 // Read 读取全部计划，同时返回文件内容哈希，用于判断文件是否被外部修改
 func (s *Store) Read() (*model.DB, string, error) {
@@ -61,6 +63,9 @@ func (s *Store) Read() (*model.DB, string, error) {
 	}
 	if db.Plans == nil {
 		db.Plans = []*model.Plan{}
+	}
+	if db.Webhooks == nil {
+		db.Webhooks = []*model.Webhook{}
 	}
 	return db, hashOf(b), nil
 }
@@ -153,6 +158,34 @@ func (s *Store) WriteHolidays(c *holiday.Calendar) error {
 	}
 	defer unlock()
 	return s.writeAtomic(s.holidaysPath(), b)
+}
+
+// ReadSettings 读取用户设置，文件不存在或非法时返回默认中文
+func (s *Store) ReadSettings() model.Settings {
+	st := model.Settings{Language: "zh"}
+	b, err := os.ReadFile(s.settingsPath())
+	if err != nil {
+		return st
+	}
+	var loaded model.Settings
+	if json.Unmarshal(b, &loaded) == nil && (loaded.Language == "zh" || loaded.Language == "en") {
+		st.Language = loaded.Language
+	}
+	return st
+}
+
+// WriteSettings 写入用户设置
+func (s *Store) WriteSettings(st model.Settings) error {
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return s.writeAtomic(s.settingsPath(), b)
 }
 
 // AppendLog 追加一条提醒日志（JSONL，一行一条）

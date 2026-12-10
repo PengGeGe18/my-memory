@@ -18,38 +18,34 @@ import (
 
 // newListPage 提醒列表页
 func newListPage(u *appUI) fyne.CanvasObject {
-	box := container.NewVBox()
+	box := tightVBox(10)
 
 	var refresh func()
 	refresh = func() {
 		box.RemoveAll()
 		db, _, err := u.st.Read()
 		if err != nil {
-			box.Add(widget.NewLabel("读取提醒失败: " + err.Error()))
+			box.Add(widget.NewLabel(T("读取提醒失败: ", "Failed to load reminders: ") + err.Error()))
 			box.Refresh()
 			return
 		}
 		if len(db.Plans) == 0 {
-			box.Add(vgap(48))
-			box.Add(container.NewCenter(macText("暂无提醒计划", 15, fyne.TextStyle{Bold: true}, macSecondary)))
-			box.Add(vgap(6))
-			box.Add(container.NewCenter(macText("切换到「新增提醒」创建第一条提醒", 12, fyne.TextStyle{}, macTertiary)))
+			box.Add(vgap(38))
+			box.Add(container.NewCenter(macText(T("暂无提醒计划", "No reminders yet"), 15, fyne.TextStyle{Bold: true}, macSecondary)))
+			box.Add(container.NewCenter(macText(T("点击右下角「新增提醒」创建第一条提醒", "Click \"New Reminder\" at the bottom right to create one"), 12, fyne.TextStyle{}, macTertiary)))
 			box.Refresh()
 			return
 		}
 		for i, p := range db.Plans {
-			if i > 0 {
-				box.Add(vgap(10))
-			}
 			box.Add(planCard(u, p, refresh, i))
 		}
 		box.Refresh()
 	}
 	refresh()
 
-	refreshBtn := widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), refresh)
+	refreshBtn := widget.NewButtonWithIcon(T("刷新", "Refresh"), theme.ViewRefreshIcon(), refresh)
 	refreshBtn.Importance = widget.LowImportance
-	addBtn := widget.NewButtonWithIcon("新增提醒", theme.ContentAddIcon(), func() {
+	addBtn := widget.NewButtonWithIcon(T("新增提醒", "New Reminder"), theme.ContentAddIcon(), func() {
 		u.goPage("create")
 	})
 	addBtn.Importance = widget.HighImportance
@@ -60,54 +56,52 @@ func newListPage(u *appUI) fyne.CanvasObject {
 		nil,
 		container.NewPadded(footer),
 		nil, nil,
-		container.NewVScroll(container.NewPadded(box)),
+		container.NewVScroll(box),
 	)
 }
 
 func planCard(u *appUI, p *model.Plan, refresh func(), index int) fyne.CanvasObject {
-	state := "启用中"
+	state := T("启用中", "Active")
 	statusFg, statusBg := macGreenText, macGreenBg
 	switch {
 	case p.Finished:
-		state, statusFg, statusBg = "已结束", macOrangeText, macOrangeBg
+		state, statusFg, statusBg = T("已结束", "Finished"), macOrangeText, macOrangeBg
 	case !p.Enabled:
-		state, statusFg, statusBg = "已停用", macTertiary, macGrayBg
+		state, statusFg, statusBg = T("已停用", "Disabled"), macTertiary, macGrayBg
 	}
 
 	next := "—"
 	if !p.Finished && !p.MainTime.IsZero() {
 		next = formatTimeCn(schedule.Occurrence(p))
 	}
-	extra := "额外提醒 无"
+	extra := T("额外提醒 无", "No extra reminders")
 	if p.RepeatNum > 0 {
-		extra = fmt.Sprintf("额外提醒 %d 次 / %s", p.RepeatNum, model.CycleTitle(p.RepeatType))
+		extra = fmt.Sprintf(T("额外提醒 %d 次 / %s", "Extra %d × %s"), p.RepeatNum, cycleTitle(p.RepeatType))
 	}
-
-	details := []fyne.CanvasObject{
-		macText("下次提醒  "+next, 13, fyne.TextStyle{}, macSecondary),
-		vgap(4),
-		macText(fmt.Sprintf("周期  %s    ·    %s", model.CycleTitle(p.Cycle), extra),
-			13, fyne.TextStyle{}, macSecondary),
+	cycleName := cycleTitle(p.Cycle)
+	if p.CycleNum > 1 {
+		cycleName = fmt.Sprintf("%s × %d", cycleName, p.CycleNum)
 	}
+	cycleLine := fmt.Sprintf(T("周期  %s    ·    %s", "Cycle  %s    ·    %s"), cycleName, extra)
 	if p.Webhook != "" {
-		details = append(details, vgap(4),
-			macText("Webhook  "+shortText(p.Webhook, 48), 12, fyne.TextStyle{}, macTertiary))
+		cycleLine += "    ·    " + T("Webhook 已配置", "Webhook configured")
 	}
 
-	infoRows := append([]fyne.CanvasObject{
-		macText(p.Title, 16, fyne.TextStyle{Bold: true}, macLabel),
-		vgap(8),
-	}, details...)
-	info := container.NewVBox(infoRows...)
+	info := tightVBox(3,
+		macText(p.Title, 17, fyne.TextStyle{Bold: true}, macLabel),
+		vgap(2),
+		macText(T("下次提醒  ", "Next  ")+next, 14, fyne.TextStyle{}, macSecondary),
+		macText(cycleLine, 13, fyne.TextStyle{Bold: true}, macTertiary),
+	)
 
-	toggleText := "停用"
+	toggleText := T("停用", "Pause")
 	toggleIcon := theme.MediaPauseIcon()
 	if !p.Enabled {
-		toggleText = "启用"
+		toggleText = T("启用", "Resume")
 		toggleIcon = theme.MediaPlayIcon()
 	}
 	if p.Finished {
-		toggleText = "重新启用"
+		toggleText = T("重新启用", "Restart")
 		toggleIcon = theme.MediaPlayIcon()
 	}
 
@@ -138,9 +132,9 @@ func planCard(u *appUI, p *model.Plan, refresh func(), index int) fyne.CanvasObj
 		refresh()
 	})
 
-	testBtn := widget.NewButtonWithIcon("测试 Webhook", theme.MediaPlayIcon(), func() {
+	testBtn := widget.NewButtonWithIcon(T("测试", "Test"), theme.MediaPlayIcon(), func() {
 		if p.Webhook == "" {
-			dialog.ShowInformation("未配置", "该提醒没有配置 Webhook", u.win)
+			dialog.ShowInformation(T("未配置", "Not configured"), T("该提醒没有配置 Webhook", "This reminder has no webhook"), u.win)
 			return
 		}
 		err := webhook.Send(p.Webhook, p.WebhookType, webhook.Message{
@@ -150,45 +144,48 @@ func planCard(u *appUI, p *model.Plan, refresh func(), index int) fyne.CanvasObj
 			Time:    time.Now(),
 		})
 		if err != nil {
-			dialog.ShowError(fmt.Errorf("发送失败: %w", err), u.win)
+			dialog.ShowError(fmt.Errorf(T("发送失败: %w", "Send failed: %w"), err), u.win)
 			return
 		}
-		dialog.ShowInformation("发送成功", "Webhook 测试消息已发送", u.win)
+		dialog.ShowInformation(T("发送成功", "Sent"), T("Webhook 测试消息已发送", "Test webhook message sent"), u.win)
 	})
 
-	delBtn := widget.NewButtonWithIcon("删除", theme.DeleteIcon(), func() {
-		dialog.ShowConfirm("删除提醒", "确定删除「"+p.Title+"」？", func(ok bool) {
-			if !ok {
-				return
-			}
-			_, err := u.st.Mutate(func(db *model.DB) bool {
-				out := make([]*model.Plan, 0, len(db.Plans))
-				for _, x := range db.Plans {
-					if x.ID == p.ID {
-						continue
-					}
-					out = append(out, x)
+	delBtn := widget.NewButtonWithIcon(T("删除", "Delete"), theme.DeleteIcon(), func() {
+		dialog.ShowConfirm(T("删除提醒", "Delete reminder"),
+			T("确定删除「"+p.Title+"」？", "Delete \""+p.Title+"\"?"), func(ok bool) {
+				if !ok {
+					return
 				}
-				db.Plans = out
-				return true
-			})
-			if err != nil {
-				dialog.ShowError(err, u.win)
-				return
-			}
-			refresh()
-		}, u.win)
+				_, err := u.st.Mutate(func(db *model.DB) bool {
+					out := make([]*model.Plan, 0, len(db.Plans))
+					for _, x := range db.Plans {
+						if x.ID == p.ID {
+							continue
+						}
+						out = append(out, x)
+					}
+					db.Plans = out
+					return true
+				})
+				if err != nil {
+					dialog.ShowError(err, u.win)
+					return
+				}
+				refresh()
+			}, u.win)
 	})
 
-	actions := container.NewHBox(testBtn, hgap(6), toggleBtn, hgap(6), delBtn)
-	right := container.NewVBox(
-		container.NewHBox(layout.NewSpacer(), statusPill(state, statusFg, statusBg)),
-		vgap(10),
-		actions,
+	actions := container.NewHBox(
+		statusPill(state, statusFg, statusBg),
+		hgap(8),
+		testBtn, hgap(6),
+		toggleBtn, hgap(6),
+		delBtn,
 	)
-	left := container.NewHBox(iconTile("◷", tileColor(index), 46), hgap(14))
 
-	return macBox(container.NewBorder(nil, nil, left, right, info))
+	left := container.NewHBox(iconTile("◷", tileColor(index), 44), hgap(12))
+	top := container.NewBorder(nil, nil, left, container.NewCenter(actions), info)
+	return macBox(top)
 }
 
 func shortText(s string, max int) string {
@@ -197,9 +194,4 @@ func shortText(s string, max int) string {
 		return s
 	}
 	return string(r[:max-1]) + "…"
-}
-
-func formatTimeCn(t time.Time) string {
-	names := []string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
-	return t.Format("2006-01-02 15:04") + " " + names[int(t.Weekday())]
 }
