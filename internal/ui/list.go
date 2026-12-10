@@ -84,18 +84,18 @@ func planCard(u *appUI, p *model.Plan, refresh func(), index int) fyne.CanvasObj
 	}
 
 	details := []fyne.CanvasObject{
-		macText("下次提醒  "+next, 12, fyne.TextStyle{}, macSecondary),
+		macText("下次提醒  "+next, 13, fyne.TextStyle{}, macSecondary),
 		vgap(4),
 		macText(fmt.Sprintf("周期  %s    ·    %s", model.CycleTitle(p.Cycle), extra),
-			12, fyne.TextStyle{}, macSecondary),
+			13, fyne.TextStyle{}, macSecondary),
 	}
 	if p.Webhook != "" {
 		details = append(details, vgap(4),
-			macText("Webhook  "+shortText(p.Webhook, 48), 11, fyne.TextStyle{}, macTertiary))
+			macText("Webhook  "+shortText(p.Webhook, 48), 12, fyne.TextStyle{}, macTertiary))
 	}
 
 	infoRows := append([]fyne.CanvasObject{
-		macText(p.Title, 15, fyne.TextStyle{Bold: true}, macLabel),
+		macText(p.Title, 16, fyne.TextStyle{Bold: true}, macLabel),
 		vgap(8),
 	}, details...)
 	info := container.NewVBox(infoRows...)

@@ -78,11 +78,11 @@ func (u *appUI) goPage(page string) {
 func (u *appUI) sidebar() fyne.CanvasObject {
 	brand := container.NewBorder(
 		nil, nil,
-		container.NewHBox(iconTile("◷", macAccent, 34), hgap(8)),
+		container.NewHBox(iconTile("◷", macAccent, 36), hgap(9)),
 		nil,
 		container.NewVBox(
-			macText("本地定时提醒", 13, fyne.TextStyle{Bold: true}, macLabel),
-			macText("支持节假日与 Webhook 通知", 10, fyne.TextStyle{}, macSecondary),
+			macText("本地定时提醒", 14, fyne.TextStyle{Bold: true}, macLabel),
+			macText("支持节假日与 Webhook 通知", 11, fyne.TextStyle{}, macSecondary),
 		),
 	)
 
@@ -91,9 +91,11 @@ func (u *appUI) sidebar() fyne.CanvasObject {
 
 	nav := container.NewVBox(
 		brand,
-		vgap(14),
+		vgap(16),
 		u.navButton("☷  提醒列表", "list"),
+		vgap(4),
 		u.navButton("＋  新增提醒", "create"),
+		vgap(4),
 		u.navButton("⊞  触发预览", "preview"),
 		vgap(12),
 		min,
@@ -103,14 +105,21 @@ func (u *appUI) sidebar() fyne.CanvasObject {
 }
 
 func (u *appUI) navButton(text, page string) fyne.CanvasObject {
-	btn := widget.NewButton(text, func() { u.goPage(page) })
-	btn.Alignment = widget.ButtonAlignLeading
+	btn := widget.NewButton("", func() { u.goPage(page) })
+	btn.Importance = widget.LowImportance
+
+	col := macLabel
 	if u.page == page {
-		btn.Importance = widget.HighImportance
-	} else {
-		btn.Importance = widget.LowImportance
+		col = macAccent
 	}
-	return btn
+	row := container.NewPadded(container.NewHBox(macText(text, 14, fyne.TextStyle{}, col)))
+
+	if u.page == page {
+		bg := canvas.NewRectangle(macSelection)
+		bg.CornerRadius = 8
+		return container.NewStack(btn, bg, row)
+	}
+	return container.NewStack(btn, row)
 }
 
 // toolbar 页面顶部的标题、说明与节假日操作区
@@ -129,9 +138,9 @@ func (u *appUI) toolbar() fyne.CanvasObject {
 	syncBtn := widget.NewButtonWithIcon("同步节假日", theme.ViewRefreshIcon(), u.syncHolidays)
 
 	titleBox := container.NewVBox(
-		macText(titles[u.page], 17, fyne.TextStyle{Bold: true}, macLabel),
+		macText(titles[u.page], 19, fyne.TextStyle{Bold: true}, macLabel),
 		vgap(2),
-		macText(subtitles[u.page], 11, fyne.TextStyle{}, macSecondary),
+		macText(subtitles[u.page], 12, fyne.TextStyle{}, macSecondary),
 	)
 
 	return container.NewBorder(
@@ -157,14 +166,14 @@ func (u *appUI) syncHolidays() {
 
 // macOS 浅色系统配色
 var (
-	macBackground     = color.NRGBA{R: 0xEE, G: 0xF0, B: 0xF5, A: 0xFF}
-	macSidebar        = color.NRGBA{R: 0xF7, G: 0xF8, B: 0xFC, A: 0xFF}
-	macSurface        = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	macBackground     = color.NRGBA{R: 0xEE, G: 0xF0, B: 0xF8, A: 0xFF}
+	macSidebar        = color.NRGBA{R: 0xE9, G: 0xEC, B: 0xF6, A: 0xFF}
+	macSurface        = color.NRGBA{R: 0xFD, G: 0xFD, B: 0xFE, A: 0xFF}
 	macLabel          = color.NRGBA{R: 0x1D, G: 0x1D, B: 0x1F, A: 0xFF}
 	macSecondary      = color.NRGBA{R: 0x6E, G: 0x6E, B: 0x73, A: 0xFF}
 	macTertiary       = color.NRGBA{R: 0x86, G: 0x86, B: 0x8B, A: 0xFF}
 	macAccent         = color.NRGBA{R: 0x00, G: 0x7A, B: 0xFF, A: 0xFF}
-	macSelection      = color.NRGBA{R: 0xD7, G: 0xE7, B: 0xFF, A: 0xFF}
+	macSelection      = color.NRGBA{R: 0xD5, G: 0xE2, B: 0xFE, A: 0xFF}
 	macWhite          = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	macHover          = color.NRGBA{R: 0xE6, G: 0xE6, B: 0xEB, A: 0xFF}
 	macPressed        = color.NRGBA{R: 0xDC, G: 0xDC, B: 0xE3, A: 0xFF}
@@ -242,13 +251,13 @@ func (t *macTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) co
 func (t *macTheme) Size(name fyne.ThemeSizeName) float32 {
 	switch name {
 	case theme.SizeNameText:
-		return 13
+		return 14
 	case theme.SizeNameHeadingText:
-		return 15
+		return 16
 	case theme.SizeNameSubHeadingText:
-		return 13
+		return 14
 	case theme.SizeNameCaptionText:
-		return 11
+		return 12
 	case theme.SizeNamePadding:
 		return 10
 	case theme.SizeNameInnerPadding:
@@ -280,7 +289,7 @@ func (t *macTheme) Size(name fyne.ThemeSizeName) float32 {
 	case theme.SizeNameScrollBarRadius:
 		return 4
 	case theme.SizeNameInlineIcon:
-		return 16
+		return 18
 	}
 	return t.Theme.Size(name)
 }
@@ -337,7 +346,7 @@ func macCard(title string, accessory fyne.CanvasObject, content fyne.CanvasObjec
 	head := container.NewHBox(
 		dot,
 		hgap(7),
-		macText(title, 14, fyne.TextStyle{Bold: true}, macLabel),
+		macText(title, 15, fyne.TextStyle{Bold: true}, macLabel),
 		layout.NewSpacer(),
 	)
 	if accessory != nil {
@@ -365,12 +374,12 @@ func iconTile(symbol string, bg color.Color, size float32) fyne.CanvasObject {
 // statusPill 生成圆角状态标签
 func statusPill(text string, fg, bg color.Color) fyne.CanvasObject {
 	dot := container.NewGridWrap(fyne.NewSize(6, 6), canvas.NewCircle(fg))
-	row := container.NewHBox(dot, hgap(5), macText(text, 11, fyne.TextStyle{Bold: true}, fg))
+	row := container.NewHBox(dot, hgap(5), macText(text, 12, fyne.TextStyle{Bold: true}, fg))
 
 	min := row.MinSize()
 	rect := canvas.NewRectangle(bg)
 	rect.CornerRadius = 9
-	rect.SetMinSize(fyne.NewSize(min.Width+18, 20))
+	rect.SetMinSize(fyne.NewSize(min.Width+20, 22))
 	return container.NewStack(rect, container.NewCenter(row))
 }
 

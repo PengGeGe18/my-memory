@@ -240,7 +240,7 @@ func (f *addForm) build(cal *holiday.Calendar) (*model.Plan, error) {
 
 func labeled(text string, obj fyne.CanvasObject) fyne.CanvasObject {
 	return container.NewVBox(
-		macText(text, 12, fyne.TextStyle{Bold: true}, macSecondary),
+		macText(text, 13, fyne.TextStyle{Bold: true}, macSecondary),
 		vgap(4),
 		obj,
 	)

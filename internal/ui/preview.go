@@ -176,7 +176,7 @@ func legendItem(text string, col color.Color) fyne.CanvasObject {
 	return container.NewHBox(
 		container.NewGridWrap(fyne.NewSize(7, 7), dot),
 		hgap(5),
-		macText(text, 11, fyne.TextStyle{}, macSecondary),
+		macText(text, 12, fyne.TextStyle{}, macSecondary),
 	)
 }
 
@@ -194,12 +194,12 @@ func (p *previewPage) weekView(from time.Time, events map[string][]previewEv, ca
 	for i := 0; i < 7; i++ {
 		day := start.AddDate(0, 0, i)
 		head := container.NewCenter(
-			macText(names[i]+" "+day.Format("01-02"), 11, fyne.TextStyle{Bold: true}, macSecondary),
+			macText(names[i]+" "+day.Format("01-02"), 12, fyne.TextStyle{Bold: true}, macSecondary),
 		)
 		grid.Add(container.NewVBox(head, vgap(4), p.dayDetail(day, events, cal)))
 	}
 	return container.NewVBox(
-		macText("未来 1 周", 14, fyne.TextStyle{Bold: true}, macLabel),
+		macText("未来 1 周", 15, fyne.TextStyle{Bold: true}, macLabel),
 		vgap(6),
 		grid,
 	)
@@ -243,11 +243,11 @@ func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, ca
 
 // monthView 渲染一个月的日历
 func (p *previewPage) monthView(month time.Time, from, to time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
-	title := macText(month.Format("2006 年 01 月"), 15, fyne.TextStyle{Bold: true}, macLabel)
+	title := macText(month.Format("2006 年 01 月"), 16, fyne.TextStyle{Bold: true}, macLabel)
 
 	weekHead := container.NewGridWithColumns(7)
 	for _, name := range []string{"一", "二", "三", "四", "五", "六", "日"} {
-		weekHead.Add(container.NewCenter(macText(name, 11, fyne.TextStyle{Bold: true}, macSecondary)))
+		weekHead.Add(container.NewCenter(macText(name, 12, fyne.TextStyle{Bold: true}, macSecondary)))
 	}
 
 	grid := container.NewGridWithColumns(7)
@@ -331,9 +331,9 @@ func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, even
 func dayNumber(day, today time.Time, inRange bool, cal *holiday.Calendar) fyne.CanvasObject {
 	if day.Equal(today) {
 		bg := canvas.NewRectangle(macAccent)
-		bg.CornerRadius = 8
-		num := macText(strconv.Itoa(day.Day()), 11, fyne.TextStyle{Bold: true}, macWhite)
-		return container.NewGridWrap(fyne.NewSize(18, 18),
+		bg.CornerRadius = 9
+		num := macText(strconv.Itoa(day.Day()), 12, fyne.TextStyle{Bold: true}, macWhite)
+		return container.NewGridWrap(fyne.NewSize(20, 20),
 			container.NewStack(bg, container.NewCenter(num)))
 	}
 
@@ -346,7 +346,7 @@ func dayNumber(day, today time.Time, inRange bool, cal *holiday.Calendar) fyne.C
 	case isRestDay(day, cal):
 		col = macRed
 	}
-	return macText(strconv.Itoa(day.Day()), 13, fyne.TextStyle{}, col)
+	return macText(strconv.Itoa(day.Day()), 14, fyne.TextStyle{}, col)
 }
 
 // isWorkAdjust 是否为调休上班日
