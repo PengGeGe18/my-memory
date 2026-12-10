@@ -26,6 +26,8 @@ var (
 	colorText      = macLabel
 	colorCell      = macSurface
 	colorCellMuted = macBackground
+	colorRestBg    = color.NRGBA{R: 0xFF, G: 0xF0, B: 0xF0, A: 0xFF}
+	colorWorkBg    = color.NRGBA{R: 0xFF, G: 0xF6, B: 0xE8, A: 0xFF}
 )
 
 type previewEv struct {
@@ -45,21 +47,40 @@ type previewPage struct {
 func newPreviewPage(u *appUI) fyne.CanvasObject {
 	p := &previewPage{u: u, days: 30, box: container.NewVBox()}
 
-	filter := widget.NewSelect([]string{"未来 1 周", "未来 1 月", "未来 3 月"}, func(selected string) {
-		switch selected {
-		case "未来 1 周":
-			p.days = 7
-		case "未来 1 月":
-			p.days = 30
-		case "未来 3 月":
-			p.days = 90
+	seg := container.NewHBox()
+	var buttons []*widget.Button
+	for _, opt := range []struct {
+		label string
+		days  int
+	}{
+		{"未来 1 周", 7},
+		{"未来 1 月", 30},
+		{"未来 3 月", 90},
+	} {
+		opt := opt
+		btn := widget.NewButton(opt.label, func() {
+			p.days = opt.days
+			for _, b := range buttons {
+				if b.Text == opt.label {
+					b.Importance = widget.HighImportance
+				} else {
+					b.Importance = widget.MediumImportance
+				}
+				b.Refresh()
+			}
+			p.render()
+		})
+		if opt.days == p.days {
+			btn.Importance = widget.HighImportance
+		} else {
+			btn.Importance = widget.MediumImportance
 		}
-		p.render()
-	})
-	filter.SetSelected("未来 1 月")
+		buttons = append(buttons, btn)
+		seg.Add(btn)
+	}
 
 	refresh := widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), p.render)
-	top := container.NewHBox(legend(), layout.NewSpacer(), filter, hgap(8), refresh)
+	top := container.NewHBox(legend(), layout.NewSpacer(), seg, hgap(8), refresh)
 
 	p.render()
 	return container.NewBorder(
@@ -204,7 +225,15 @@ func (p *previewPage) dayDetail(day time.Time, events map[string][]previewEv, ca
 		body.Add(smallColorText("无提醒", colorMuted))
 	}
 
-	rect := canvas.NewRectangle(colorCell)
+	cellColor := colorCell
+	switch {
+	case isWorkAdjust(day, cal):
+		cellColor = colorWorkBg
+	case isRestDay(day, cal):
+		cellColor = colorRestBg
+	}
+
+	rect := canvas.NewRectangle(cellColor)
 	rect.CornerRadius = 8
 	rect.StrokeColor = macSeparator
 	rect.StrokeWidth = 1
@@ -252,7 +281,7 @@ func (p *previewPage) monthView(month time.Time, from, to time.Time, events map[
 }
 
 func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, events map[string][]previewEv, cal *holiday.Calendar) fyne.CanvasObject {
-	head := container.NewHBox(dayNumber(day, today, inRange))
+	head := container.NewHBox(dayNumber(day, today, inRange, cal))
 
 	if cal != nil {
 		if kind := cal.Get(day); kind != "" {
@@ -282,8 +311,13 @@ func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, even
 	}
 
 	cellColor := colorCell
-	if !inRange {
+	switch {
+	case !inRange:
 		cellColor = colorCellMuted
+	case isWorkAdjust(day, cal):
+		cellColor = colorWorkBg
+	case isRestDay(day, cal):
+		cellColor = colorRestBg
 	}
 	rect := canvas.NewRectangle(cellColor)
 	rect.CornerRadius = 8
@@ -294,7 +328,7 @@ func (p *previewPage) dayCell(day time.Time, inRange bool, today time.Time, even
 }
 
 // dayNumber 渲染日期数字，今天用蓝色圆点高亮
-func dayNumber(day, today time.Time, inRange bool) fyne.CanvasObject {
+func dayNumber(day, today time.Time, inRange bool, cal *holiday.Calendar) fyne.CanvasObject {
 	if day.Equal(today) {
 		bg := canvas.NewRectangle(macAccent)
 		bg.CornerRadius = 8
@@ -302,11 +336,35 @@ func dayNumber(day, today time.Time, inRange bool) fyne.CanvasObject {
 		return container.NewGridWrap(fyne.NewSize(18, 18),
 			container.NewStack(bg, container.NewCenter(num)))
 	}
+
 	col := colorText
-	if !inRange {
+	switch {
+	case !inRange:
 		col = colorMuted
+	case isWorkAdjust(day, cal):
+		col = macOrangeText
+	case isRestDay(day, cal):
+		col = macRed
 	}
 	return macText(strconv.Itoa(day.Day()), 13, fyne.TextStyle{}, col)
+}
+
+// isWorkAdjust 是否为调休上班日
+func isWorkAdjust(day time.Time, cal *holiday.Calendar) bool {
+	return cal != nil && cal.Get(day) == holiday.KindWork
+}
+
+// isRestDay 是否为法定休息日或周末（调休上班除外）
+func isRestDay(day time.Time, cal *holiday.Calendar) bool {
+	if cal != nil {
+		switch cal.Get(day) {
+		case holiday.KindWork:
+			return false
+		case holiday.KindRest:
+			return true
+		}
+	}
+	return day.Weekday() == time.Saturday || day.Weekday() == time.Sunday
 }
 
 func shortKindText(kind string) string {

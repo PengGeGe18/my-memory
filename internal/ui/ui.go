@@ -53,15 +53,19 @@ func (u *appUI) render() {
 		page = newListPage(u)
 	}
 
-	main := container.NewBorder(
-		container.NewVBox(u.toolbar(), vgap(16)),
+	content := container.NewBorder(
+		container.NewVBox(u.toolbar(), vgap(14)),
 		nil, nil, nil,
 		page,
 	)
+
+	sidePanel := macSurfaceBox(macSidebar, 12, u.sidebar())
+	mainPanel := macSurfaceBox(macSurface, 12, content)
+
 	u.win.SetContent(container.NewBorder(
 		nil, nil,
-		u.sidebar(), nil,
-		container.NewPadded(main),
+		container.NewPadded(sidePanel), nil,
+		container.NewPadded(mainPanel),
 	))
 }
 
@@ -72,9 +76,14 @@ func (u *appUI) goPage(page string) {
 
 // sidebar 左侧导航栏
 func (u *appUI) sidebar() fyne.CanvasObject {
-	brand := container.NewVBox(
-		macText("◷  本地定时提醒", 14, fyne.TextStyle{Bold: true}, macLabel),
-		macText("支持节假日与 Webhook 通知", 11, fyne.TextStyle{}, macSecondary),
+	brand := container.NewBorder(
+		nil, nil,
+		container.NewHBox(iconTile("◷", macAccent, 34), hgap(8)),
+		nil,
+		container.NewVBox(
+			macText("本地定时提醒", 13, fyne.TextStyle{Bold: true}, macLabel),
+			macText("支持节假日与 Webhook 通知", 10, fyne.TextStyle{}, macSecondary),
+		),
 	)
 
 	min := canvas.NewRectangle(color.Transparent)
@@ -82,19 +91,15 @@ func (u *appUI) sidebar() fyne.CanvasObject {
 
 	nav := container.NewVBox(
 		brand,
-		vgap(10),
-		widget.NewSeparator(),
-		vgap(8),
+		vgap(14),
 		u.navButton("☷  提醒列表", "list"),
 		u.navButton("＋  新增提醒", "create"),
 		u.navButton("⊞  触发预览", "preview"),
-		vgap(8),
-		widget.NewSeparator(),
+		vgap(12),
 		min,
 	)
 
-	background := canvas.NewRectangle(macSidebar)
-	return container.NewStack(background, container.NewPadded(nav))
+	return nav
 }
 
 func (u *appUI) navButton(text, page string) fyne.CanvasObject {
@@ -108,20 +113,31 @@ func (u *appUI) navButton(text, page string) fyne.CanvasObject {
 	return btn
 }
 
-// toolbar 页面顶部的标题与节假日操作区
+// toolbar 页面顶部的标题、说明与节假日操作区
 func (u *appUI) toolbar() fyne.CanvasObject {
 	titles := map[string]string{
 		"list":    "提醒列表",
 		"create":  "新增提醒",
 		"preview": "触发预览",
 	}
+	subtitles := map[string]string{
+		"list":    "管理您的定时提醒任务",
+		"create":  "创建一个新的定时提醒任务",
+		"preview": "查看未来的触发日期",
+	}
 
 	syncBtn := widget.NewButtonWithIcon("同步节假日", theme.ViewRefreshIcon(), u.syncHolidays)
 
+	titleBox := container.NewVBox(
+		macText(titles[u.page], 17, fyne.TextStyle{Bold: true}, macLabel),
+		vgap(2),
+		macText(subtitles[u.page], 11, fyne.TextStyle{}, macSecondary),
+	)
+
 	return container.NewBorder(
-		nil, widget.NewSeparator(), nil,
-		container.NewHBox(u.holidayLabel, hgap(8), syncBtn),
-		container.NewPadded(macText(titles[u.page], 17, fyne.TextStyle{Bold: true}, macLabel)),
+		nil, nil, nil,
+		container.NewCenter(container.NewHBox(u.holidayLabel, hgap(8), syncBtn)),
+		container.NewPadded(titleBox),
 	)
 }
 
@@ -141,8 +157,8 @@ func (u *appUI) syncHolidays() {
 
 // macOS 浅色系统配色
 var (
-	macBackground     = color.NRGBA{R: 0xF5, G: 0xF5, B: 0xF7, A: 0xFF}
-	macSidebar        = color.NRGBA{R: 0xEF, G: 0xEF, B: 0xF3, A: 0xFF}
+	macBackground     = color.NRGBA{R: 0xEE, G: 0xF0, B: 0xF5, A: 0xFF}
+	macSidebar        = color.NRGBA{R: 0xF7, G: 0xF8, B: 0xFC, A: 0xFF}
 	macSurface        = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	macLabel          = color.NRGBA{R: 0x1D, G: 0x1D, B: 0x1F, A: 0xFF}
 	macSecondary      = color.NRGBA{R: 0x6E, G: 0x6E, B: 0x73, A: 0xFF}
@@ -160,6 +176,11 @@ var (
 	macRed            = color.NRGBA{R: 0xFF, G: 0x3B, B: 0x30, A: 0xFF}
 	macOrange         = color.NRGBA{R: 0xFF, G: 0x95, B: 0x00, A: 0xFF}
 	macGreen          = color.NRGBA{R: 0x34, G: 0xC7, B: 0x59, A: 0xFF}
+	macGreenText      = color.NRGBA{R: 0x24, G: 0x8A, B: 0x3D, A: 0xFF}
+	macGreenBg        = color.NRGBA{R: 0xEA, G: 0xF8, B: 0xEF, A: 0xFF}
+	macOrangeText     = color.NRGBA{R: 0xB2, G: 0x50, B: 0x00, A: 0xFF}
+	macOrangeBg       = color.NRGBA{R: 0xFF, G: 0xF4, B: 0xE5, A: 0xFF}
+	macGrayBg         = color.NRGBA{R: 0xF2, G: 0xF2, B: 0xF4, A: 0xFF}
 	macScrollBar      = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x33}
 	macShadow         = color.NRGBA{R: 0x00, G: 0x00, B: 0x00, A: 0x12}
 )
@@ -289,20 +310,33 @@ func mutedParagraph(text string) *widget.RichText {
 	return rt
 }
 
-// macCard 生成 macOS 风格的白色圆角卡片，accessory 显示在标题右侧
-func macCard(title string, accessory fyne.CanvasObject, content fyne.CanvasObject) fyne.CanvasObject {
-	bg := canvas.NewRectangle(macSurface)
-	bg.CornerRadius = 10
+// macSurfaceBox 生成带圆角、描边与阴影的面板
+func macSurfaceBox(bgColor color.Color, radius float32, content fyne.CanvasObject) fyne.CanvasObject {
+	bg := canvas.NewRectangle(bgColor)
+	bg.CornerRadius = radius
 	bg.StrokeColor = macSeparator
 	bg.StrokeWidth = 1
 	bg.Shadow = canvas.Shadow{
 		Color:      macShadow,
-		BlurRadius: 10,
+		BlurRadius: 14,
 		Offset:     fyne.NewPos(0, 2),
 		Variant:    canvas.DropShadow,
 	}
+	return container.NewStack(bg, container.NewPadded(content))
+}
+
+// macBox 生成内容卡片
+func macBox(content fyne.CanvasObject) fyne.CanvasObject {
+	return macSurfaceBox(macSurface, 10, content)
+}
+
+// macCard 生成带蓝色圆点的分组卡片，accessory 显示在标题右侧
+func macCard(title string, accessory fyne.CanvasObject, content fyne.CanvasObject) fyne.CanvasObject {
+	dot := container.NewGridWrap(fyne.NewSize(6, 6), canvas.NewCircle(macAccent))
 
 	head := container.NewHBox(
+		dot,
+		hgap(7),
 		macText(title, 14, fyne.TextStyle{Bold: true}, macLabel),
 		layout.NewSpacer(),
 	)
@@ -312,20 +346,45 @@ func macCard(title string, accessory fyne.CanvasObject, content fyne.CanvasObjec
 
 	inner := container.NewVBox(head)
 	if content != nil {
-		inner.Add(vgap(8))
+		inner.Add(vgap(10))
 		inner.Add(content)
 	}
-	return container.NewStack(bg, container.NewPadded(inner))
+	return macBox(inner)
 }
 
-// statusTag 生成状态圆点 + 文字的标签
-func statusTag(text string, col color.Color) fyne.CanvasObject {
-	dot := canvas.NewCircle(col)
-	return container.NewHBox(
-		container.NewGridWrap(fyne.NewSize(7, 7), dot),
-		hgap(5),
-		macText(text, 11, fyne.TextStyle{Bold: true}, col),
-	)
+// iconTile 生成圆角图标块
+func iconTile(symbol string, bg color.Color, size float32) fyne.CanvasObject {
+	rect := canvas.NewRectangle(bg)
+	rect.CornerRadius = size * 0.28
+	rect.SetMinSize(fyne.NewSize(size, size))
+	icon := macText(symbol, size*0.42, fyne.TextStyle{Bold: true}, macWhite)
+	return container.NewGridWrap(fyne.NewSize(size, size),
+		container.NewStack(rect, container.NewCenter(icon)))
+}
+
+// statusPill 生成圆角状态标签
+func statusPill(text string, fg, bg color.Color) fyne.CanvasObject {
+	dot := container.NewGridWrap(fyne.NewSize(6, 6), canvas.NewCircle(fg))
+	row := container.NewHBox(dot, hgap(5), macText(text, 11, fyne.TextStyle{Bold: true}, fg))
+
+	min := row.MinSize()
+	rect := canvas.NewRectangle(bg)
+	rect.CornerRadius = 9
+	rect.SetMinSize(fyne.NewSize(min.Width+18, 20))
+	return container.NewStack(rect, container.NewCenter(row))
+}
+
+var tilePalette = []color.NRGBA{
+	{R: 0x5B, G: 0x8D, B: 0xEF, A: 0xFF},
+	{R: 0x8E, G: 0x7C, B: 0xF0, A: 0xFF},
+	{R: 0x4C, G: 0xC3, B: 0x8A, A: 0xFF},
+	{R: 0xF5, G: 0xA6, B: 0x23, A: 0xFF},
+	{R: 0x4C, G: 0xB8, B: 0xF5, A: 0xFF},
+	{R: 0xF0, G: 0x6B, B: 0x8A, A: 0xFF},
+}
+
+func tileColor(i int) color.Color {
+	return tilePalette[i%len(tilePalette)]
 }
 
 // vgap 生成指定高度的透明间隔

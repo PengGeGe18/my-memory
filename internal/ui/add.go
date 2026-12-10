@@ -85,7 +85,7 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 	hookGroup := macCard("Webhook 通知", nil, hookGrid)
 
 	f.cycle.OnChanged = func(string) { f.applyCycle() }
-	f.cycle.SetSelected(model.CycleTitle(model.CycleDay))
+	f.cycle.SetSelected(model.CycleTitle(model.CycleWorkday))
 	f.repeatType.SetSelected(repeatTitle(model.CycleMinute))
 	f.webhookType.SetSelected(webhook.TypeAuto)
 	f.applyCycle()
@@ -127,7 +127,7 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 	)
 
 	cancel := widget.NewButton("取消", func() { u.goPage("list") })
-	footer := container.NewPadded(container.NewHBox(cancel, layout.NewSpacer(), submit))
+	footer := container.NewPadded(container.NewHBox(layout.NewSpacer(), cancel, hgap(8), submit))
 	return container.NewBorder(
 		nil,
 		container.NewVBox(widget.NewSeparator(), footer),

@@ -32,16 +32,16 @@ type Option struct {
 
 // Cycles 主周期（提醒频率）；2月/2周/2日 已由“周期倍数=2”替代
 var Cycles = []Option{
-	{CycleWorkday, "工作日（周一至周五）"},
+	{CycleWorkday, "工作日"},
 	{CycleSixDay, "单休（周一至周六）"},
 	{CycleSmallWeek, "大小周（本周小周：本周周一至周六）"},
 	{CycleBigWeek, "大小周（本周大周：本周周一至周五）"},
-	{CycleYear, "每年"},
-	{CycleMonth, "每月"},
-	{CycleWeek, "每周"},
-	{CycleDay, "每日"},
-	{CycleHour, "每小时"},
-	{CycleMinute, "每分钟"},
+	{CycleYear, "年"},
+	{CycleMonth, "月"},
+	{CycleWeek, "周"},
+	{CycleDay, "日"},
+	{CycleHour, "小时"},
+	{CycleMinute, "分钟"},
 }
 
 // RepeatTypes 同一次提醒内的额外提醒间隔
