@@ -1,1 +1,6 @@
 *.exe
+.DS_Store
+**/.DS_Store
+._*
+.AppleDouble
+.LSOverride
