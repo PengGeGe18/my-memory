@@ -128,21 +128,106 @@ jobs:
           java-version: "17"
 
       - name: Install Android NDK
+        shell: bash
         run: |
-          # ubuntu-latest 已预装 Android SDK，直接使用 sdkmanager 安装 NDK
-          sdkmanager --version
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "ndk;26.1.10909125" "platforms;android-34" "build-tools;34.0.0"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+          set -euo pipefail
+
+          # 获取 Android SDK 根目录
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::Android SDK directory not found."
+            echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+            exit 1
+          fi
+
+          echo "Android SDK root: $SDK_ROOT"
+
+          # 首选标准 cmdline-tools 路径
+          SDKMANAGER=""
+
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT/tools/bin/sdkmanager"
+          do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          # 如果标准路径不存在，则在 SDK 目录内查找
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" \
+              -type f -name sdkmanager -perm /111 \
+              -print -quit 2>/dev/null || true)"
+          fi
+
+          # 再检查 Runner 当前 PATH 中是否已经存在 sdkmanager
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found."
+            echo "Available Android SDK directories:"
+            ls -la "$SDK_ROOT" || true
+            ls -la "$SDK_ROOT/cmdline-tools" || true
+            find "$SDK_ROOT" -maxdepth 5 -name sdkmanager \
+              -type f -print 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "Using sdkmanager: $SDKMANAGER"
+
+          # 配置当前步骤及后续步骤的 PATH
+          SDKMANAGER_DIR="$(dirname "$SDKMANAGER")"
+          echo "$SDKMANAGER_DIR" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/ndk/26.1.10909125" >> "$GITHUB_PATH"
+
+          # 配置 Android SDK 环境变量
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/26.1.10909125"
+            echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/26.1.10909125"
+          } >> "$GITHUB_ENV"
+
+          # 验证 SDK 命令行工具
+          "$SDKMANAGER" --version
+
+          # 接受 Android SDK 许可证
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses \
+            > /dev/null 2>&1 || true
+
+          # 安装指定版本的 NDK、Android 平台和构建工具
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "ndk;26.1.10909125" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+          # 验证安装结果
+          test -d "$SDK_ROOT/ndk/26.1.10909125"
+          test -d "$SDK_ROOT/platforms/android-34"
+          test -d "$SDK_ROOT/build-tools/34.0.0"
+
+          echo "Android SDK components installed successfully."
 
       - name: Install fyne CLI
         run: go install fyne.io/tools/cmd/fyne@latest
 
       - name: Package APK
         run: |
+          set -euo pipefail
           fyne package -os android -app-id com.peng.my.memory -icon icon.png -name my-memory -release
           mkdir -p out
-          apk="$(ls *.apk | head -n 1)"
+          apk="$(find . -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [ -z "$apk" ]; then
+            echo "::error::No APK file was generated."
+            exit 1
+          fi
           mv "$apk" "out/my-memory_${VERSION#v}_android.apk"
 
       - name: Upload artifacts
@@ -167,6 +252,7 @@ jobs:
 
       - name: Generate checksums
         run: |
+          set -euo pipefail
           cd dist
           sha256sum * > checksums.txt
 
