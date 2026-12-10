@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"local-reminder/internal/holiday"
@@ -41,10 +42,10 @@ type previewPage struct {
 }
 
 // newPreviewPage 触发预览页（1 周 / 1 月 / 3 月日历）
-func newPreviewPage(u *appUI) (fyne.CanvasObject, func()) {
+func newPreviewPage(u *appUI) fyne.CanvasObject {
 	p := &previewPage{u: u, days: 30, box: container.NewVBox()}
 
-	radios := widget.NewRadioGroup([]string{"未来 1 周", "未来 1 月", "未来 3 月"}, func(selected string) {
+	filter := widget.NewSelect([]string{"未来 1 周", "未来 1 月", "未来 3 月"}, func(selected string) {
 		switch selected {
 		case "未来 1 周":
 			p.days = 7
@@ -55,13 +56,17 @@ func newPreviewPage(u *appUI) (fyne.CanvasObject, func()) {
 		}
 		p.render()
 	})
-	radios.Horizontal = true
-	radios.SetSelected("未来 1 月")
+	filter.SetSelected("未来 1 月")
 
-	head := heading("触发预览", 18)
-	top := container.NewHBox(head, layout.NewSpacer(), radios, widget.NewButton("刷新", p.render))
+	refresh := widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), p.render)
+	top := container.NewHBox(legend(), layout.NewSpacer(), filter, hgap(8), refresh)
 
-	return container.NewBorder(container.NewPadded(top), nil, nil, nil, container.NewVScroll(p.box)), p.render
+	p.render()
+	return container.NewBorder(
+		container.NewPadded(top),
+		nil, nil, nil,
+		container.NewVScroll(container.NewPadded(p.box)),
+	)
 }
 
 func (p *previewPage) render() {
@@ -118,9 +123,9 @@ loop:
 		events[key] = list
 	}
 
-	p.box.Add(legend())
 	if total == 0 {
 		p.box.Add(widget.NewLabel("所选范围内没有已启用的提醒。"))
+		p.box.Add(vgap(8))
 	}
 
 	if p.days <= 7 {

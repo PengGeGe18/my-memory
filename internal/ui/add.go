@@ -109,17 +109,12 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 		dialog.ShowInformation("创建成功",
 			fmt.Sprintf("提醒「%s」已创建\n下次提醒：%s", p.Title, formatTimeCn(schedule.Occurrence(p))), u.win)
 		f.reset()
-		u.refreshList()
-		u.refreshPreview()
 	})
 	submit.Importance = widget.HighImportance
 
-	head := heading("新增提醒", 18)
 	titleGroup := macCard("基本信息", nil, labeled("标题 *", f.title))
 
 	body := container.NewVBox(
-		head,
-		vgap(12),
 		titleGroup,
 		vgap(12),
 		cycleGroup,
@@ -131,7 +126,8 @@ func newAddPage(u *appUI) fyne.CanvasObject {
 		hint,
 	)
 
-	footer := container.NewPadded(container.NewHBox(layout.NewSpacer(), submit))
+	cancel := widget.NewButton("取消", func() { u.goPage("list") })
+	footer := container.NewPadded(container.NewHBox(cancel, layout.NewSpacer(), submit))
 	return container.NewBorder(
 		nil,
 		container.NewVBox(widget.NewSeparator(), footer),

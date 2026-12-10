@@ -19,11 +19,10 @@ import (
 )
 
 type appUI struct {
-	st             *store.Store
-	win            fyne.Window
-	refreshList    func()
-	refreshPreview func()
-	holidayLabel   *widget.Label
+	st           *store.Store
+	win          fyne.Window
+	page         string
+	holidayLabel *widget.Label
 }
 
 // Run 启动桌面界面（Fyne），阻塞直到窗口关闭
@@ -32,81 +31,131 @@ func Run(st *store.Store) {
 	a.Settings().SetTheme(newMacTheme())
 
 	win := a.NewWindow("本地定时提醒")
-	win.Resize(fyne.NewSize(1120, 780))
+	win.Resize(fyne.NewSize(1180, 780))
+	win.SetMaster()
 
-	u := &appUI{st: st, win: win}
-	listPage, refreshList := newListPage(u)
-	previewPage, refreshPreview := newPreviewPage(u)
-	addPage := newAddPage(u)
-	u.refreshList = refreshList
-	u.refreshPreview = refreshPreview
-
+	u := &appUI{st: st, win: win, page: "list"}
 	u.holidayLabel = widget.NewLabel(holidaySummary(st))
-	syncBtn := widget.NewButtonWithIcon("同步节假日", theme.ViewRefreshIcon(), func() {
-		cal, err := holiday.Download(context.Background(), holiday.DefaultURL)
-		if err != nil {
-			dialog.ShowError(err, win)
-			return
-		}
-		if err := st.WriteHolidays(cal); err != nil {
-			dialog.ShowError(err, win)
-			return
-		}
-		u.holidayLabel.SetText(holidaySummary(st))
-		dialog.ShowInformation("同步完成", fmt.Sprintf("已同步 %d 条法定节假日", cal.Count()), win)
-		u.refreshList()
-		u.refreshPreview()
-	})
-
-	header := container.NewHBox(
-		container.NewVBox(
-			macText("本地定时提醒", 17, fyne.TextStyle{Bold: true}, macLabel),
-			macText("支持法定节假日与 Webhook 通知", 12, fyne.TextStyle{}, macSecondary),
-		),
-		layout.NewSpacer(),
-		u.holidayLabel,
-		hgap(8),
-		syncBtn,
-	)
-
-	tabs := container.NewAppTabs(
-		container.NewTabItem("提醒列表", listPage),
-		container.NewTabItem("新增提醒", addPage),
-		container.NewTabItem("触发预览", previewPage),
-	)
-	tabs.OnSelected = func(item *container.TabItem) {
-		switch item.Text {
-		case "提醒列表":
-			u.refreshList()
-		case "触发预览":
-			u.refreshPreview()
-		}
-	}
-
-	win.SetContent(container.NewBorder(
-		container.NewVBox(container.NewPadded(header), widget.NewSeparator()),
-		nil, nil, nil,
-		tabs,
-	))
+	u.render()
 	win.CenterOnScreen()
 	win.ShowAndRun()
+}
+
+// render 按当前页面重建窗口内容
+func (u *appUI) render() {
+	var page fyne.CanvasObject
+	switch u.page {
+	case "create":
+		page = newAddPage(u)
+	case "preview":
+		page = newPreviewPage(u)
+	default:
+		page = newListPage(u)
+	}
+
+	main := container.NewBorder(
+		container.NewVBox(u.toolbar(), vgap(16)),
+		nil, nil, nil,
+		page,
+	)
+	u.win.SetContent(container.NewBorder(
+		nil, nil,
+		u.sidebar(), nil,
+		container.NewPadded(main),
+	))
+}
+
+func (u *appUI) goPage(page string) {
+	u.page = page
+	u.render()
+}
+
+// sidebar 左侧导航栏
+func (u *appUI) sidebar() fyne.CanvasObject {
+	brand := container.NewVBox(
+		macText("◷  本地定时提醒", 14, fyne.TextStyle{Bold: true}, macLabel),
+		macText("支持节假日与 Webhook 通知", 11, fyne.TextStyle{}, macSecondary),
+	)
+
+	min := canvas.NewRectangle(color.Transparent)
+	min.SetMinSize(fyne.NewSize(180, 1))
+
+	nav := container.NewVBox(
+		brand,
+		vgap(10),
+		widget.NewSeparator(),
+		vgap(8),
+		u.navButton("☷  提醒列表", "list"),
+		u.navButton("＋  新增提醒", "create"),
+		u.navButton("⊞  触发预览", "preview"),
+		vgap(8),
+		widget.NewSeparator(),
+		min,
+	)
+
+	background := canvas.NewRectangle(macSidebar)
+	return container.NewStack(background, container.NewPadded(nav))
+}
+
+func (u *appUI) navButton(text, page string) fyne.CanvasObject {
+	btn := widget.NewButton(text, func() { u.goPage(page) })
+	btn.Alignment = widget.ButtonAlignLeading
+	if u.page == page {
+		btn.Importance = widget.HighImportance
+	} else {
+		btn.Importance = widget.LowImportance
+	}
+	return btn
+}
+
+// toolbar 页面顶部的标题与节假日操作区
+func (u *appUI) toolbar() fyne.CanvasObject {
+	titles := map[string]string{
+		"list":    "提醒列表",
+		"create":  "新增提醒",
+		"preview": "触发预览",
+	}
+
+	syncBtn := widget.NewButtonWithIcon("同步节假日", theme.ViewRefreshIcon(), u.syncHolidays)
+
+	return container.NewBorder(
+		nil, widget.NewSeparator(), nil,
+		container.NewHBox(u.holidayLabel, hgap(8), syncBtn),
+		container.NewPadded(macText(titles[u.page], 17, fyne.TextStyle{Bold: true}, macLabel)),
+	)
+}
+
+func (u *appUI) syncHolidays() {
+	cal, err := holiday.Download(context.Background(), holiday.DefaultURL)
+	if err != nil {
+		dialog.ShowError(err, u.win)
+		return
+	}
+	if err := u.st.WriteHolidays(cal); err != nil {
+		dialog.ShowError(err, u.win)
+		return
+	}
+	u.holidayLabel.SetText(holidaySummary(u.st))
+	dialog.ShowInformation("同步完成", fmt.Sprintf("已同步 %d 条法定节假日", cal.Count()), u.win)
 }
 
 // macOS 浅色系统配色
 var (
 	macBackground     = color.NRGBA{R: 0xF5, G: 0xF5, B: 0xF7, A: 0xFF}
+	macSidebar        = color.NRGBA{R: 0xEF, G: 0xEF, B: 0xF3, A: 0xFF}
 	macSurface        = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	macLabel          = color.NRGBA{R: 0x1D, G: 0x1D, B: 0x1F, A: 0xFF}
 	macSecondary      = color.NRGBA{R: 0x6E, G: 0x6E, B: 0x73, A: 0xFF}
-	macTertiary       = color.NRGBA{R: 0x8E, G: 0x8E, B: 0x93, A: 0xFF}
+	macTertiary       = color.NRGBA{R: 0x86, G: 0x86, B: 0x8B, A: 0xFF}
 	macAccent         = color.NRGBA{R: 0x00, G: 0x7A, B: 0xFF, A: 0xFF}
+	macSelection      = color.NRGBA{R: 0xD7, G: 0xE7, B: 0xFF, A: 0xFF}
 	macWhite          = color.NRGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 	macHover          = color.NRGBA{R: 0xE6, G: 0xE6, B: 0xEB, A: 0xFF}
 	macPressed        = color.NRGBA{R: 0xDC, G: 0xDC, B: 0xE3, A: 0xFF}
 	macSeparator      = color.NRGBA{R: 0xD8, G: 0xD8, B: 0xDC, A: 0xFF}
 	macInputBorder    = color.NRGBA{R: 0xD2, G: 0xD2, B: 0xD7, A: 0xFF}
-	macButton         = color.NRGBA{R: 0xEC, G: 0xEC, B: 0xF0, A: 0xFF}
-	macDisabled       = color.NRGBA{R: 0xA1, G: 0xA1, B: 0xA6, A: 0xFF}
+	macButton         = color.NRGBA{R: 0xEB, G: 0xEB, B: 0xF0, A: 0xFF}
+	macDisabled       = color.NRGBA{R: 0x8E, G: 0x8E, B: 0x93, A: 0xFF}
 	macDisabledButton = color.NRGBA{R: 0xF2, G: 0xF2, B: 0xF4, A: 0xFF}
 	macRed            = color.NRGBA{R: 0xFF, G: 0x3B, B: 0x30, A: 0xFF}
 	macOrange         = color.NRGBA{R: 0xFF, G: 0x95, B: 0x00, A: 0xFF}
@@ -142,6 +191,8 @@ func (t *macTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) co
 		return macTertiary
 	case theme.ColorNamePrimary, theme.ColorNameHyperlink, theme.ColorNameFocus:
 		return macAccent
+	case theme.ColorNameSelection:
+		return macSelection
 	case theme.ColorNameHover:
 		return macHover
 	case theme.ColorNamePressed:
@@ -223,11 +274,6 @@ func macText(text string, size float32, style fyne.TextStyle, col color.Color) *
 	t.TextSize = size
 	t.TextStyle = style
 	return t
-}
-
-// heading 生成指定字号的加粗标题
-func heading(text string, size float32) fyne.CanvasObject {
-	return macText(text, size, fyne.TextStyle{Bold: true}, macLabel)
 }
 
 // mutedParagraph 生成可换行的次要说明文字

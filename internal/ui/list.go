@@ -7,7 +7,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -17,8 +16,8 @@ import (
 	"local-reminder/internal/webhook"
 )
 
-// newListPage 提醒列表页，返回页面对象与刷新函数
-func newListPage(u *appUI) (fyne.CanvasObject, func()) {
+// newListPage 提醒列表页
+func newListPage(u *appUI) fyne.CanvasObject {
 	box := container.NewVBox()
 
 	var refresh func()
@@ -49,17 +48,17 @@ func newListPage(u *appUI) (fyne.CanvasObject, func()) {
 	}
 	refresh()
 
-	top := container.NewHBox(
-		heading("提醒列表", 18),
-		layout.NewSpacer(),
+	header := container.NewBorder(
+		nil, nil, nil,
 		widget.NewButtonWithIcon("刷新", theme.ViewRefreshIcon(), refresh),
+		macText("所有提醒", 15, fyne.TextStyle{Bold: true}, macLabel),
 	)
 
 	return container.NewBorder(
-		container.NewPadded(top),
+		container.NewVBox(container.NewPadded(header), vgap(12)),
 		nil, nil, nil,
 		container.NewVScroll(container.NewPadded(box)),
-	), refresh
+	)
 }
 
 func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fyne.CanvasObject {
@@ -125,7 +124,6 @@ func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fy
 			return
 		}
 		refresh()
-		u.refreshPreview()
 	})
 	toggleBtn.Importance = widget.LowImportance
 
@@ -169,7 +167,6 @@ func planCard(u *appUI, p *model.Plan, cal *holiday.Calendar, refresh func()) fy
 				return
 			}
 			refresh()
-			u.refreshPreview()
 		}, u.win)
 	})
 	delBtn.Importance = widget.LowImportance
