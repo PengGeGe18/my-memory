@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.id }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            id: darwin
+            artifact: desktop-darwin
+            optional: false
+          - os: ubuntu-latest
+            id: linux-amd64
+            artifact: desktop-linux-amd64
+            optional: false
+          - os: ubuntu-24.04-arm
+            id: linux-arm64
+            artifact: desktop-linux-arm64
+            optional: true
+          - os: windows-latest
+            id: windows-amd64
+            artifact: desktop-windows-amd64
+            optional: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev
+
+      - name: Install MinGW
+        if: runner.os == 'Windows'
+        run: choco install mingw --no-progress -y
+
+      - name: Build
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: build --clean --id ${{ matrix.id }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${VERSION#v}"
+          case "${{ matrix.id }}" in
+            darwin)
+              platform="darwin_universal"
+              ;;
+            linux-amd64)
+              platform="linux_amd64"
+              ;;
+            linux-arm64)
+              platform="linux_arm64"
+              ;;
+            windows-amd64)
+              platform="windows_amd64"
+              ;;
+          esac
+          bin="$(find dist -type f -path '*_all*' -name 'my-memory*' | head -n 1)"
+          if [ -z "$bin" ]; then
+            bin="$(find dist -type f \( -name my-memory -o -name my-memory.exe \) | head -n 1)"
+          fi
+          echo "packaging $bin"
+          stage="$(mktemp -d)"
+          cp "$bin" "$stage/"
+          cp README.md "$stage/"
+          mkdir -p out
+          tar -czf "out/my-memory_${version}_${platform}.tar.gz" -C "$stage" .
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/*
+          if-no-files-found: error
+
+  android:
+    name: Android (apk)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager --install "ndk;26.1.10909125" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+
+      - name: Install fyne CLI
+        run: go install fyne.io/tools/cmd/fyne@latest
+
+      - name: Package APK
+        run: |
+          fyne package -os android -app-id com.peng.my.memory -icon icon.png -name my-memory -release
+          mkdir -p out
+          apk="$(ls *.apk | head -n 1)"
+          mv "$apk" "out/my-memory_${VERSION#v}_android.apk"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish Release
+    needs:
+      - desktop
+      - android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: dist/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

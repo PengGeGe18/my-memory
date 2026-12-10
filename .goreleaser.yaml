@@ -1,0 +1,118 @@
+version: 2
+
+project_name: my-memory
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: darwin
+    main: .
+    binary: my-memory
+    env:
+      - CGO_ENABLED=1
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    overrides:
+      - goos: darwin
+        goarch: amd64
+        env:
+          - CC=clang
+          - CGO_CFLAGS=-arch x86_64
+          - CGO_LDFLAGS=-arch x86_64
+      - goos: darwin
+        goarch: arm64
+        env:
+          - CC=clang
+          - CGO_CFLAGS=-arch arm64
+          - CGO_LDFLAGS=-arch arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+  - id: linux-amd64
+    main: .
+    binary: my-memory
+    env:
+      - CGO_ENABLED=1
+    goos:
+      - linux
+    goarch:
+      - amd64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+  - id: linux-arm64
+    main: .
+    binary: my-memory
+    env:
+      - CGO_ENABLED=1
+    goos:
+      - linux
+    goarch:
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+  - id: windows-amd64
+    main: .
+    binary: my-memory
+    env:
+      - CGO_ENABLED=1
+    goos:
+      - windows
+    goarch:
+      - amd64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -H=windowsgui
+
+universal_binaries:
+  - id: darwin
+    replace: true
+
+archives:
+  - formats:
+      - tar.gz
+    format_overrides:
+      - goos: darwin
+        formats:
+          - zip
+      - goos: windows
+        formats:
+          - zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
+
+release:
+  draft: false
+  prerelease: auto
+  name_template: "{{ .ProjectName }} {{ .Version }}"
