@@ -58,6 +58,18 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install mingw --no-progress -y
 
+      - name: Embed Windows icon
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          go install github.com/tc-hib/go-winres@latest
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          go-winres simply --icon icon.png --manifest gui \
+            --product-name "我的脑子" \
+            --file-version "${VERSION#v}" \
+            --product-version "${VERSION#v}"
+          ls -l rsrc_windows_*.syso
+
       - name: Build
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -97,6 +109,55 @@ jobs:
           cp README.md "$stage/"
           mkdir -p out
           tar -czf "out/my-memory_${version}_${platform}.tar.gz" -C "$stage" .
+
+          # macOS: 用通用二进制组装 .app 并生成 DMG
+          if [ "${{ matrix.id }}" = "darwin" ]; then
+            app_stage="$(mktemp -d)"
+            app="$app_stage/我的脑子.app"
+            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+            cp "$bin" "$app/Contents/MacOS/my-memory"
+
+            iconset="$app_stage/icon.iconset"
+            mkdir -p "$iconset"
+            sips -z 16 16     icon.png --out "$iconset/icon_16x16.png" >/dev/null
+            sips -z 32 32     icon.png --out "$iconset/icon_16x16@2x.png" >/dev/null
+            sips -z 32 32     icon.png --out "$iconset/icon_32x32.png" >/dev/null
+            sips -z 64 64     icon.png --out "$iconset/icon_32x32@2x.png" >/dev/null
+            sips -z 128 128   icon.png --out "$iconset/icon_128x128.png" >/dev/null
+            sips -z 256 256   icon.png --out "$iconset/icon_128x128@2x.png" >/dev/null
+            sips -z 256 256   icon.png --out "$iconset/icon_256x256.png" >/dev/null
+            sips -z 512 512   icon.png --out "$iconset/icon_256x256@2x.png" >/dev/null
+            sips -z 512 512   icon.png --out "$iconset/icon_512x512.png" >/dev/null
+            sips -z 1024 1024 icon.png --out "$iconset/icon_512x512@2x.png" >/dev/null
+            iconutil -c icns "$iconset" -o "$app/Contents/Resources/icon.icns"
+
+            build_num="$(awk -F'=[[:space:]]*' '/^[[:space:]]*Build[[:space:]]*=/{print $2}' FyneApp.toml | tr -d '[:space:]')"
+            build_num="${build_num:-1}"
+
+            cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>my-memory</string>
+            <key>CFBundleIdentifier</key><string>com.peng.my.memory</string>
+            <key>CFBundleName</key><string>我的脑子</string>
+            <key>CFBundleDisplayName</key><string>我的脑子</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${build_num}</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+          </dict>
+          </plist>
+          PLIST
+
+            codesign --force --deep --sign - "$app"
+            hdiutil create -volname "我的脑子" -srcfolder "$app" -ov -format UDZO \
+              "out/my-memory_${version}_darwin_universal.dmg"
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
