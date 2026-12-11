@@ -2,15 +2,16 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -34,6 +35,15 @@ func newSettingsPage(u *appUI) fyne.CanvasObject {
 		"The interface switches immediately after saving and the choice is stored for next launch.",
 	))
 
+	pathBox := macFlatBox(macField, 6, macText(u.st.Dir(), 12, fyne.TextStyle{}, macSecondary))
+	pathGroup := macCard(T("数据位置", "Data location"), nil, tightVBox(8,
+		labeled(T("保存路径", "Save path"), pathBox),
+		mutedParagraph(T(
+			"提醒、Webhook、通知记录与节假日缓存都保存在该目录，路径固定不可修改。",
+			"Reminders, webhooks, notification logs and holiday cache are stored here. The path is read-only.",
+		)),
+	))
+
 	syncBtn := widget.NewButtonWithIcon(T("同步节假日", "Sync holidays"), theme.ViewRefreshIcon(), u.syncHolidays)
 	holidayRow := container.NewHBox(u.holidayLabel, layout.NewSpacer(), syncBtn)
 	holidayGroup := macCard(T("节假日", "Holidays"), nil, tightVBox(8,
@@ -50,62 +60,64 @@ func newSettingsPage(u *appUI) fyne.CanvasObject {
 			dialog.ShowError(err, u.win)
 			return
 		}
-		d := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
-			if err != nil {
+		path, err := pickSaveFile(T("导出数据", "Export data"), "my-memory-backup.json")
+		if err != nil {
+			if !errors.Is(err, errDialogCancelled) {
 				dialog.ShowError(err, u.win)
-				return
 			}
-			if w == nil {
-				return
-			}
-			defer w.Close()
-			if err := writeBackup(w, db); err != nil {
-				dialog.ShowError(err, u.win)
-				return
-			}
-			dialog.ShowInformation(T("导出成功", "Exported"), T("已导出到 ", "Saved to ")+w.URI().Name(), u.win)
-		}, u.win)
-		d.SetFileName("my-memory-backup.json")
-		d.Show()
+			return
+		}
+		f, err := os.Create(path)
+		if err != nil {
+			dialog.ShowError(err, u.win)
+			return
+		}
+		defer f.Close()
+		if err := writeBackup(f, db); err != nil {
+			dialog.ShowError(err, u.win)
+			return
+		}
+		dialog.ShowInformation(T("导出成功", "Exported"), T("已导出到 ", "Saved to ")+path, u.win)
 	})
 
 	importBtn := widget.NewButtonWithIcon(T("导入数据", "Import"), theme.UploadIcon(), func() {
-		d := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
-			if err != nil {
+		path, err := pickOpenFile(T("导入数据", "Import data"))
+		if err != nil {
+			if !errors.Is(err, errDialogCancelled) {
+				dialog.ShowError(err, u.win)
+			}
+			return
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			dialog.ShowError(err, u.win)
+			return
+		}
+		defer f.Close()
+		incoming, err := readBackup(f)
+		if err != nil {
+			dialog.ShowError(err, u.win)
+			return
+		}
+		msg := fmt.Sprintf(T(
+			"将用备份中的 %d 条提醒和 %d 个 Webhook 覆盖当前数据，确定继续？",
+			"Replace current data with %d reminders and %d webhooks from the backup?"),
+			len(incoming.Plans), len(incoming.Webhooks))
+		dialog.ShowConfirm(T("导入数据", "Import data"), msg, func(ok bool) {
+			if !ok {
+				return
+			}
+			if _, err := u.st.Mutate(func(db *model.DB) bool {
+				db.Plans = incoming.Plans
+				db.Webhooks = incoming.Webhooks
+				return true
+			}); err != nil {
 				dialog.ShowError(err, u.win)
 				return
 			}
-			if r == nil {
-				return
-			}
-			defer r.Close()
-			incoming, err := readBackup(r)
-			if err != nil {
-				dialog.ShowError(err, u.win)
-				return
-			}
-			msg := fmt.Sprintf(T(
-				"将用备份中的 %d 条提醒和 %d 个 Webhook 覆盖当前数据，确定继续？",
-				"Replace current data with %d reminders and %d webhooks from the backup?"),
-				len(incoming.Plans), len(incoming.Webhooks))
-			dialog.ShowConfirm(T("导入数据", "Import data"), msg, func(ok bool) {
-				if !ok {
-					return
-				}
-				if _, err := u.st.Mutate(func(db *model.DB) bool {
-					db.Plans = incoming.Plans
-					db.Webhooks = incoming.Webhooks
-					return true
-				}); err != nil {
-					dialog.ShowError(err, u.win)
-					return
-				}
-				dialog.ShowInformation(T("导入成功", "Imported"), T("提醒与 Webhook 已更新", "Reminders and webhooks updated"), u.win)
-				u.render()
-			}, u.win)
+			dialog.ShowInformation(T("导入成功", "Imported"), T("提醒与 Webhook 已更新", "Reminders and webhooks updated"), u.win)
+			u.render()
 		}, u.win)
-		d.SetFilter(storage.NewExtensionFileFilter([]string{".json"}))
-		d.Show()
 	})
 
 	backupGroup := macCard(T("数据备份", "Backup"), nil, tightVBox(10,
@@ -132,7 +144,7 @@ func newSettingsPage(u *appUI) fyne.CanvasObject {
 	save.Importance = widget.HighImportance
 
 	footer := container.NewPadded(container.NewHBox(layout.NewSpacer(), save))
-	body := tightVBox(10, langGroup, langHint, holidayGroup, backupGroup, vgap(12))
+	body := tightVBox(10, langGroup, langHint, pathGroup, holidayGroup, backupGroup, vgap(12))
 	return container.NewBorder(
 		nil,
 		container.NewVBox(widget.NewSeparator(), footer),
