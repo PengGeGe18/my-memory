@@ -25,6 +25,47 @@ func newListPage(u *appUI) fyne.CanvasObject {
 	expanded := map[string]bool{}
 
 	var refresh func()
+	// movePlan 调整提醒顺序并持久化
+	movePlan := func(id string, steps int) {
+		if steps == 0 {
+			return
+		}
+		_, err := u.st.Mutate(func(db *model.DB) bool {
+			from := -1
+			for i, x := range db.Plans {
+				if x.ID == id {
+					from = i
+					break
+				}
+			}
+			if from < 0 {
+				return false
+			}
+			to := from + steps
+			if to < 0 {
+				to = 0
+			}
+			if to >= len(db.Plans) {
+				to = len(db.Plans) - 1
+			}
+			if to == from {
+				return false
+			}
+			moved := db.Plans[from]
+			rest := make([]*model.Plan, 0, len(db.Plans)-1)
+			rest = append(rest, db.Plans[:from]...)
+			rest = append(rest, db.Plans[from+1:]...)
+			tail := append([]*model.Plan{moved}, rest[to:]...)
+			db.Plans = append(rest[:to], tail...)
+			return true
+		})
+		if err != nil {
+			dialog.ShowError(err, u.win)
+			return
+		}
+		refresh()
+	}
+
 	refresh = func() {
 		box.RemoveAll()
 		db, _, err := u.st.Read()
@@ -43,7 +84,9 @@ func newListPage(u *appUI) fyne.CanvasObject {
 		logs, _ := u.st.TailLogs(0)
 		byPlan := groupLogsByPlan(logs)
 		for i, p := range db.Plans {
-			box.Add(planCard(u, p, refresh, i, byPlan[p.ID], expanded))
+			box.Add(planCard(u, p, refresh, i, byPlan[p.ID], expanded, func(steps int) {
+				movePlan(p.ID, steps)
+			}))
 		}
 		box.Refresh()
 	}
@@ -66,7 +109,7 @@ func newListPage(u *appUI) fyne.CanvasObject {
 	)
 }
 
-func planCard(u *appUI, p *model.Plan, refresh func(), index int, logs []model.LogEntry, expanded map[string]bool) fyne.CanvasObject {
+func planCard(u *appUI, p *model.Plan, refresh func(), index int, logs []model.LogEntry, expanded map[string]bool, onMove func(int)) fyne.CanvasObject {
 	state := T("启用中", "Active")
 	statusFg, statusBg := macGreenText, macGreenBg
 	switch {
@@ -194,7 +237,12 @@ func planCard(u *appUI, p *model.Plan, refresh func(), index int, logs []model.L
 		delBtn,
 	)
 
-	left := container.NewHBox(iconTile("◷", tileColor(index), 44), hgap(12))
+	left := container.NewHBox(
+		macText("≡", 16, fyne.TextStyle{Bold: true}, macTertiary),
+		hgap(8),
+		iconTile("◷", tileColor(index), 44),
+		hgap(12),
+	)
 	top := container.NewBorder(nil, nil, left, container.NewCenter(actions), info)
 	content := container.NewVBox(top)
 	content.Add(vgap(10))
@@ -204,7 +252,38 @@ func planCard(u *appUI, p *model.Plan, refresh func(), index int, logs []model.L
 		expanded[p.ID] = !expanded[p.ID]
 		refresh()
 	}))
-	return macBox(content)
+	return newDraggableCard(macBox(content), onMove)
+}
+
+// draggableCard 可上下拖动排序的卡片，拖动结束按拖动距离换算移动的位数
+type draggableCard struct {
+	widget.BaseWidget
+	content fyne.CanvasObject
+	step    float32
+	dy      float32
+	onMove  func(int)
+}
+
+func newDraggableCard(content fyne.CanvasObject, onMove func(int)) *draggableCard {
+	d := &draggableCard{content: content, step: 80, onMove: onMove}
+	d.ExtendBaseWidget(d)
+	return d
+}
+
+func (d *draggableCard) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(d.content)
+}
+
+func (d *draggableCard) Dragged(e *fyne.DragEvent) {
+	d.dy += e.Dragged.DY
+}
+
+func (d *draggableCard) DragEnd() {
+	steps := int(d.dy / d.step)
+	d.dy = 0
+	if steps != 0 && d.onMove != nil {
+		d.onMove(steps)
+	}
 }
 
 // groupLogsByPlan 按提醒分组通知记录，组内按时间从新到旧排列
