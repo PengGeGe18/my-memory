@@ -20,7 +20,7 @@ func TestMetrics(t *testing.T) {
 	u := &appUI{st: st, page: "list"}
 	p := &model.Plan{ID: "a", Title: "喝水提醒", Enabled: true, Cycle: model.CycleWorkday,
 		CycleNum: 1, MainTime: time.Now().Add(time.Hour), Version: 1}
-	c := planCard(u, p, func() {}, 0)
+	c := planCard(u, p, func() {}, 0, nil, nil)
 	fmt.Println("card", c.MinSize())
 	sp := statusPill("启用中", macGreenText, macGreenBg)
 	fmt.Println("pill", sp.MinSize())

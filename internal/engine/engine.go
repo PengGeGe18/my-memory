@@ -9,6 +9,7 @@ import (
 
 	"local-reminder/internal/holiday"
 	"local-reminder/internal/model"
+	"local-reminder/internal/notify"
 	"local-reminder/internal/schedule"
 	"local-reminder/internal/store"
 	"local-reminder/internal/webhook"
@@ -130,6 +131,7 @@ func (e *Engine) reload() error {
 // catchUp 启动时跳过已经过期的提醒
 func (e *Engine) catchUp(now time.Time) {
 	states := make(map[string]model.PlanState)
+	var missed []*model.LogEntry
 	for _, p := range e.db.Plans {
 		if !p.Enabled || p.Finished || p.MainTime.IsZero() {
 			continue
@@ -140,7 +142,7 @@ func (e *Engine) catchUp(now time.Time) {
 			if !occ.Before(now.Add(-missGrace)) {
 				break
 			}
-			_ = e.store.AppendLog(&model.LogEntry{
+			missed = append(missed, &model.LogEntry{
 				Time:         time.Now(),
 				PlanID:       p.ID,
 				Title:        p.Title,
@@ -159,6 +161,11 @@ func (e *Engine) catchUp(now time.Time) {
 		if skipped > 0 {
 			fmt.Printf("[跳过] 计划「%s」有 %d 次历史提醒已过期，已跳到下一次提醒\n", p.Title, skipped)
 			states[p.ID] = p.State()
+		}
+	}
+	if len(missed) > 0 {
+		if err := e.store.AppendLogs(missed); err != nil {
+			fmt.Fprintln(os.Stderr, "写入日志失败:", err)
 		}
 	}
 	e.saveStates(states)
@@ -212,15 +219,11 @@ func (e *Engine) rescheduleAll() {
 	e.saveStates(states)
 }
 
-// dispatch 输出提醒并发送 Webhook
+// dispatch 输出提醒：优先发送 Webhook，未配置时优先使用系统通知，失败再退回控制台
 func (e *Engine) dispatch(p *model.Plan, occ time.Time) {
 	suffix := ""
 	if p.VersionCount > 0 {
 		suffix = fmt.Sprintf("（第 %d 次重复）", p.VersionCount)
-	}
-	fmt.Printf("[%s] 【提醒】%s%s\n", occ.Format("2006-01-02 15:04:05"), p.Title, suffix)
-	if p.Content != "" {
-		fmt.Println("        " + p.Content)
 	}
 
 	entry := &model.LogEntry{
@@ -235,6 +238,7 @@ func (e *Engine) dispatch(p *model.Plan, occ time.Time) {
 	}
 
 	if p.Webhook != "" {
+		printReminder(occ, p, suffix)
 		entry.Channel = "webhook"
 		err := webhook.Send(p.Webhook, p.WebhookType, webhook.Message{
 			PlanID:       p.ID,
@@ -249,10 +253,25 @@ func (e *Engine) dispatch(p *model.Plan, occ time.Time) {
 			entry.Error = err.Error()
 			fmt.Fprintln(os.Stderr, "        Webhook 发送失败:", err)
 		}
+	} else if err := notify.Send(p.Title+suffix, p.Content); err != nil {
+		// 系统通知不可用时退回控制台输出
+		entry.Channel = "console"
+		printReminder(occ, p, suffix)
+		fmt.Fprintln(os.Stderr, "        系统通知发送失败，已退回控制台:", err)
+	} else {
+		entry.Channel = "system"
 	}
 
 	if err := e.store.AppendLog(entry); err != nil {
 		fmt.Fprintln(os.Stderr, "        写入日志失败:", err)
+	}
+}
+
+// printReminder 在控制台输出提醒内容
+func printReminder(occ time.Time, p *model.Plan, suffix string) {
+	fmt.Printf("[%s] 【提醒】%s%s\n", occ.Format("2006-01-02 15:04:05"), p.Title, suffix)
+	if p.Content != "" {
+		fmt.Println("        " + p.Content)
 	}
 }
 

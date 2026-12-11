@@ -44,7 +44,7 @@ type previewPage struct {
 	days   int
 }
 
-// newPreviewPage 触发预览页（1 周 / 1 月 / 3 月日历）
+// newPreviewPage 触发预览页（1 周 / 1 月 / 3 月 / 6 月日历）
 func newPreviewPage(u *appUI) fyne.CanvasObject {
 	p := &previewPage{u: u, days: 30, box: container.NewVBox()}
 
@@ -57,6 +57,7 @@ func newPreviewPage(u *appUI) fyne.CanvasObject {
 		{T("未来 1 周", "Next 7 days"), 7},
 		{T("未来 1 月", "Next 30 days"), 30},
 		{T("未来 3 月", "Next 90 days"), 90},
+		{T("未来 6 月", "Next 6 months"), 180},
 	} {
 		opt := opt
 		btn := widget.NewButton(opt.label, func() {

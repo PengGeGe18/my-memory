@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -20,6 +21,9 @@ const (
 	holidaysFile = "holidays.json"
 	settingsFile = "settings.json"
 	lockDir      = ".store.lock"
+
+	// MaxLogsPerPlan 每个提醒最多保留的通知记录条数
+	MaxLogsPerPlan = 50
 )
 
 // Store 基于本地文件的存储，所有数据都在一个目录内
@@ -188,21 +192,109 @@ func (s *Store) WriteSettings(st model.Settings) error {
 	return s.writeAtomic(s.settingsPath(), b)
 }
 
-// AppendLog 追加一条提醒日志（JSONL，一行一条）
+// AppendLog 追加一条提醒日志
 func (s *Store) AppendLog(entry *model.LogEntry) error {
-	b, err := json.Marshal(entry)
+	return s.AppendLogs([]*model.LogEntry{entry})
+}
+
+// AppendLogs 批量追加提醒日志，并为每个提醒只保留最新的 MaxLogsPerPlan 条
+func (s *Store) AppendLogs(entries []*model.LogEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	existing, err := s.readLogs()
 	if err != nil {
 		return err
+	}
+
+	all := make([]model.LogEntry, 0, len(existing)+len(entries))
+	all = append(all, existing...)
+	for _, e := range entries {
+		if e != nil {
+			all = append(all, *e)
+		}
+	}
+
+	// 统计每个提醒的记录条数，超出上限的部分丢弃最早的记录
+	counts := make(map[string]int, len(all))
+	for _, e := range all {
+		counts[e.PlanID]++
+	}
+	drop := make(map[string]int, len(counts))
+	prune := false
+	for id, c := range counts {
+		if c > MaxLogsPerPlan {
+			drop[id] = c - MaxLogsPerPlan
+			prune = true
+		}
+	}
+
+	var buf bytes.Buffer
+	if prune {
+		for _, e := range all {
+			if drop[e.PlanID] > 0 {
+				drop[e.PlanID]--
+				continue
+			}
+			b, err := json.Marshal(e)
+			if err != nil {
+				return err
+			}
+			buf.Write(b)
+			buf.WriteByte('\n')
+		}
+		if err := s.writeAtomic(s.logsPath(), buf.Bytes()); err != nil {
+			return fmt.Errorf("写入日志失败: %w", err)
+		}
+		return nil
+	}
+
+	// 未超出上限时直接追加，避免整文件重写
+	for _, e := range entries {
+		if e == nil {
+			continue
+		}
+		b, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		buf.Write(b)
+		buf.WriteByte('\n')
 	}
 	f, err := os.OpenFile(s.logsPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return fmt.Errorf("打开日志文件失败: %w", err)
 	}
 	defer f.Close()
-	if _, err := f.Write(append(b, '\n')); err != nil {
+	if _, err := f.Write(buf.Bytes()); err != nil {
 		return fmt.Errorf("写入日志失败: %w", err)
 	}
 	return nil
+}
+
+// readLogs 按文件顺序读取全部日志，跳过损坏的行
+func (s *Store) readLogs() ([]model.LogEntry, error) {
+	b, err := os.ReadFile(s.logsPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	out := make([]model.LogEntry, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var e model.LogEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 // TailLogs 读取最近 limit 条日志
