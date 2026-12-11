@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"image/color"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -19,6 +21,11 @@ import (
 	"local-reminder/internal/holiday"
 	"local-reminder/internal/store"
 )
+
+//go:embed trayicon.png
+var trayIconData []byte
+
+var trayIcon = fyne.NewStaticResource("trayicon.png", trayIconData)
 
 type appUI struct {
 	st           *store.Store
@@ -43,6 +50,22 @@ func Run(st *store.Store) {
 	u.holidayLabel = widget.NewLabel(holidaySummary(st))
 	u.render()
 	win.CenterOnScreen()
+
+	// 桌面端：点击关闭按钮时隐藏到系统托盘，而不是退出程序
+	if d, ok := a.(desktop.App); ok {
+		win.SetCloseIntercept(func() { win.Hide() })
+		d.SetSystemTrayMenu(fyne.NewMenu("",
+			fyne.NewMenuItem(T("打开主窗口", "Open window"), func() {
+				win.Show()
+				win.RequestFocus()
+			}),
+			fyne.NewMenuItemSeparator(),
+			fyne.NewMenuItem(T("退出", "Quit"), func() { a.Quit() }),
+		))
+		d.SetSystemTrayIcon(trayIcon)
+		d.SetSystemTrayWindow(win)
+	}
+
 	win.ShowAndRun()
 }
 
