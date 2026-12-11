@@ -112,14 +112,15 @@ func (p *previewPage) render() {
 	to := now.AddDate(0, 0, p.days)
 
 	// 同一天同一计划的多次提醒合并为一条，避免高频计划铺满日历
+	// 每个计划限制遍历次数，避免「每分钟」这类周期在长区间内拖慢界面
+	const maxPreviewSteps = 200000
 	raw := make(map[string]map[string]*previewEv)
 	total := 0
-loop:
 	for _, plan := range db.Plans {
 		if !plan.Enabled || plan.Finished {
 			continue
 		}
-		for _, t := range schedule.Range(plan, now, to, cal, 300) {
+		schedule.Iterate(plan, now, to, cal, maxPreviewSteps, func(t time.Time) bool {
 			key := t.Format("2006-01-02")
 			if raw[key] == nil {
 				raw[key] = make(map[string]*previewEv)
@@ -136,10 +137,8 @@ loop:
 				}
 			}
 			total++
-			if total >= 3000 {
-				break loop
-			}
-		}
+			return true
+		})
 	}
 	events := make(map[string][]previewEv, len(raw))
 	for key, byPlan := range raw {

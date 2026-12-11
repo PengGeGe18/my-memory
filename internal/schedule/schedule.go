@@ -176,28 +176,36 @@ func Preview(p *model.Plan, count int, cal *holiday.Calendar) ([]time.Time, erro
 	return out, nil
 }
 
-// Range 返回 [from, to] 区间内的提醒时间，limit<=0 表示不限制
-func Range(p *model.Plan, from, to time.Time, cal *holiday.Calendar, limit int) []time.Time {
+// Iterate 遍历 [from, to] 区间内的提醒时间，最多推进 maxSteps 次；fn 返回 false 时提前结束
+func Iterate(p *model.Plan, from, to time.Time, cal *holiday.Calendar, maxSteps int, fn func(time.Time) bool) {
 	c := p.Clone()
 	if c.Finished || c.MainTime.IsZero() || to.Before(from) {
-		return nil
+		return
 	}
-	out := make([]time.Time, 0, 32)
-	for i := 0; i < 1000000 && !c.Finished; i++ {
+	if maxSteps <= 0 {
+		maxSteps = 1000000
+	}
+	for i := 0; i < maxSteps && !c.Finished; i++ {
 		occ := Occurrence(c)
 		if occ.After(to) {
-			break
+			return
 		}
-		if !occ.Before(from) {
-			out = append(out, occ)
-			if limit > 0 && len(out) >= limit {
-				return out
-			}
+		if !occ.Before(from) && !fn(occ) {
+			return
 		}
 		if err := AdvanceOne(c, cal); err != nil {
-			break
+			return
 		}
 	}
+}
+
+// Range 返回 [from, to] 区间内的提醒时间，limit<=0 表示不限制
+func Range(p *model.Plan, from, to time.Time, cal *holiday.Calendar, limit int) []time.Time {
+	out := make([]time.Time, 0, 32)
+	Iterate(p, from, to, cal, 1000000, func(t time.Time) bool {
+		out = append(out, t)
+		return limit <= 0 || len(out) < limit
+	})
 	return out
 }
 
